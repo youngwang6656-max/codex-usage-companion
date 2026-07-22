@@ -268,11 +268,6 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
             return;
         }
 
-        if (eventType == EventSystemForeground)
-        {
-            _processCatalog.Invalidate();
-        }
-
         WindowChangeKind kind = eventType switch
         {
             EventSystemForeground => WindowChangeKind.Foreground,

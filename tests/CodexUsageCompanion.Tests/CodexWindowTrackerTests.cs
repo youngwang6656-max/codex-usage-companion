@@ -74,8 +74,9 @@ public sealed class CodexWindowTrackerTests
         var kinds = new List<WindowChangeKind>();
         tracker.WindowChanged += (_, state) => kinds.Add(state!.ChangeKind);
         tracker.Start();
+        source.DirectCandidate = Candidate((nint)4);
 
-        source.RaiseChanged(WindowChangeKind.Foreground);
+        source.RaiseChanged(WindowChangeKind.Foreground, (nint)4);
 
         Assert.Equal([WindowChangeKind.Poll, WindowChangeKind.Foreground], kinds);
     }
@@ -148,7 +149,7 @@ public sealed class CodexWindowTrackerTests
     }
 
     [Fact]
-    public void ForegroundSignalStillEnumeratesToSelectTheActiveCodexWindow()
+    public void ForegroundSignal_ForNonCodexWindowDoesNotEnumerateOrPublish()
     {
         var source = new FakeWindowSource
         {
@@ -156,12 +157,40 @@ public sealed class CodexWindowTrackerTests
             ForegroundWindow = (nint)4,
         };
         using var tracker = new CodexWindowTracker(source);
+        var states = new List<CodexWindowState?>();
+        tracker.WindowChanged += (_, state) => states.Add(state);
         tracker.Start();
 
         source.RaiseChanged(WindowChangeKind.Foreground, (nint)9);
 
-        Assert.Equal(2, source.EnumerationCount);
-        Assert.Equal(0, source.DirectSampleCount);
+        Assert.Equal(1, source.EnumerationCount);
+        Assert.Equal(1, source.DirectSampleCount);
+        Assert.Single(states);
+        Assert.Equal((nint)4, tracker.Current!.Handle);
+    }
+
+    [Fact]
+    public void ForegroundSignal_ForAnotherCodexWindowUsesDirectSampleAndPublishes()
+    {
+        var source = new FakeWindowSource
+        {
+            Candidates = [Candidate((nint)4)],
+            ForegroundWindow = (nint)4,
+        };
+        using var tracker = new CodexWindowTracker(source);
+        var states = new List<CodexWindowState?>();
+        tracker.WindowChanged += (_, state) => states.Add(state);
+        tracker.Start();
+        source.DirectCandidate = Candidate((nint)9);
+
+        source.RaiseChanged(WindowChangeKind.Foreground, (nint)9);
+
+        Assert.Equal(1, source.EnumerationCount);
+        Assert.Equal(1, source.DirectSampleCount);
+        Assert.Equal(2, states.Count);
+        Assert.Equal((nint)9, states[1]!.Handle);
+        Assert.Equal(WindowChangeKind.Foreground, states[1]!.ChangeKind);
+        Assert.Equal(states[1], tracker.Current);
     }
 
     [Fact]

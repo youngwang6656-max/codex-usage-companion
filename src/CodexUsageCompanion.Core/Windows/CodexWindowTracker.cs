@@ -58,18 +58,36 @@ public sealed class CodexWindowTracker : ICodexWindowTracker
             current = Current;
         }
 
-        bool mayUseDirectSample = current is not null
-            && signal.Handle == current.Handle
-            && signal.Kind is WindowChangeKind.Location
-                or WindowChangeKind.MoveSizeStarted
-                or WindowChangeKind.MoveSizeEnded
-                or WindowChangeKind.Visibility;
-        CodexWindowState? next = mayUseDirectSample
-            && _source.TryGetCandidate(signal.Handle, out CodexWindowCandidate candidate)
-                ? CodexWindowSelector.Select([candidate], signal.Handle)
-                : CodexWindowSelector.Select(
-                    _source.GetCandidates(),
-                    _source.GetForegroundWindow());
+        CodexWindowState? next;
+        if (signal.Kind == WindowChangeKind.Foreground)
+        {
+            if (!_source.TryGetCandidate(signal.Handle, out CodexWindowCandidate foregroundCandidate))
+            {
+                return;
+            }
+
+            next = CodexWindowSelector.Select([foregroundCandidate], signal.Handle);
+            if (next is null)
+            {
+                return;
+            }
+        }
+        else
+        {
+            bool mayUseDirectSample = current is not null
+                && signal.Handle == current.Handle
+                && signal.Kind is WindowChangeKind.Location
+                    or WindowChangeKind.MoveSizeStarted
+                    or WindowChangeKind.MoveSizeEnded
+                    or WindowChangeKind.Visibility;
+            next = mayUseDirectSample
+                && _source.TryGetCandidate(signal.Handle, out CodexWindowCandidate candidate)
+                    ? CodexWindowSelector.Select([candidate], signal.Handle)
+                    : CodexWindowSelector.Select(
+                        _source.GetCandidates(),
+                        _source.GetForegroundWindow());
+        }
+
         if (next is not null)
         {
             next = next with { ChangeKind = signal.Kind };
