@@ -212,7 +212,57 @@ public sealed class CodexWindowTrackerTests
         Assert.False(tracker.Current!.IsVisible);
     }
 
-    private static CodexWindowCandidate Candidate(nint handle) => new(
+    [Fact]
+    public void LocationSignal_SameHwndWithNewProcessGenerationPublishesNewLifetime()
+    {
+        var source = new FakeWindowSource
+        {
+            Candidates = [Candidate((nint)4, processStartTimeUtcTicks: 1001)],
+            ForegroundWindow = (nint)4,
+        };
+        using var tracker = new CodexWindowTracker(source);
+        var states = new List<CodexWindowState?>();
+        tracker.WindowChanged += (_, state) => states.Add(state);
+        tracker.Start();
+        source.DirectCandidate = Candidate(
+            (nint)4,
+            processStartTimeUtcTicks: 1002) with
+        {
+            Bounds = new PixelRect(180, 140, 1080, 740),
+        };
+
+        source.RaiseChanged(WindowChangeKind.Location, (nint)4);
+
+        Assert.Equal(2, states.Count);
+        Assert.Equal(1001, states[0]!.ProcessStartTimeUtcTicks);
+        Assert.Equal(1002, states[1]!.ProcessStartTimeUtcTicks);
+        Assert.NotEqual(states[0]!.Lifetime, states[1]!.Lifetime);
+    }
+
+    [Fact]
+    public void ForegroundSignal_RequestsLiveProcessGenerationValidation()
+    {
+        var source = new FakeWindowSource
+        {
+            Candidates = [Candidate((nint)4, processStartTimeUtcTicks: 1001)],
+            ForegroundWindow = (nint)4,
+        };
+        using var tracker = new CodexWindowTracker(source);
+        tracker.Start();
+        source.GenerationRefreshRequests.Clear();
+        source.DirectCandidate = Candidate(
+            (nint)4,
+            processStartTimeUtcTicks: 1002);
+
+        source.RaiseChanged(WindowChangeKind.Foreground, (nint)4);
+
+        Assert.Equal([true], source.GenerationRefreshRequests);
+        Assert.Equal(1002, tracker.Current!.ProcessStartTimeUtcTicks);
+    }
+
+    private static CodexWindowCandidate Candidate(
+        nint handle,
+        long processStartTimeUtcTicks = 0) => new(
         handle,
         @"C:\Program Files\WindowsApps\OpenAI.Codex_1\app\ChatGPT.exe",
         "Codex",
@@ -220,7 +270,9 @@ public sealed class CodexWindowTrackerTests
         Dpi: 96,
         IsVisible: true,
         IsMinimized: false,
-        IsCloaked: false);
+        IsCloaked: false,
+        ProcessId: 101,
+        ProcessStartTimeUtcTicks: processStartTimeUtcTicks);
 
     private sealed class FakeWindowSource : IWindowSnapshotSource
     {
@@ -236,15 +288,21 @@ public sealed class CodexWindowTrackerTests
 
         public int DirectSampleCount { get; private set; }
 
+        public List<bool> GenerationRefreshRequests { get; } = [];
+
         public IReadOnlyList<CodexWindowCandidate> GetCandidates()
         {
             EnumerationCount++;
             return Candidates;
         }
 
-        public bool TryGetCandidate(nint handle, out CodexWindowCandidate candidate)
+        public bool TryGetCandidate(
+            nint handle,
+            out CodexWindowCandidate candidate,
+            bool refreshProcessGeneration = false)
         {
             DirectSampleCount++;
+            GenerationRefreshRequests.Add(refreshProcessGeneration);
             if (DirectCandidate is not null && DirectCandidate.Handle == handle)
             {
                 candidate = DirectCandidate;

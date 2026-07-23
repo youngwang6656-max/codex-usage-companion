@@ -4,6 +4,7 @@ public sealed class CodexWindowTracker : ICodexWindowTracker
 {
     private readonly IWindowSnapshotSource _source;
     private readonly object _gate = new();
+    private CodexWindowState? _current;
     private bool _started;
     private bool _disposed;
 
@@ -14,7 +15,16 @@ public sealed class CodexWindowTracker : ICodexWindowTracker
 
     public event EventHandler<CodexWindowState?>? WindowChanged;
 
-    public CodexWindowState? Current { get; private set; }
+    public CodexWindowState? Current
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _current;
+            }
+        }
+    }
 
     public void Start()
     {
@@ -55,13 +65,16 @@ public sealed class CodexWindowTracker : ICodexWindowTracker
         CodexWindowState? current;
         lock (_gate)
         {
-            current = Current;
+            current = _current;
         }
 
         CodexWindowState? next;
         if (signal.Kind == WindowChangeKind.Foreground)
         {
-            if (!_source.TryGetCandidate(signal.Handle, out CodexWindowCandidate foregroundCandidate))
+            if (!_source.TryGetCandidate(
+                    signal.Handle,
+                    out CodexWindowCandidate foregroundCandidate,
+                    refreshProcessGeneration: true))
             {
                 return;
             }
@@ -99,12 +112,12 @@ public sealed class CodexWindowTracker : ICodexWindowTracker
             bool forcePublish = signal.Kind is WindowChangeKind.Foreground
                 or WindowChangeKind.MoveSizeStarted
                 or WindowChangeKind.MoveSizeEnded;
-            if (!forcePublish && SnapshotsEqual(Current, next))
+            if (!forcePublish && SnapshotsEqual(_current, next))
             {
                 return;
             }
 
-            Current = next;
+            _current = next;
             handler = WindowChanged;
         }
 

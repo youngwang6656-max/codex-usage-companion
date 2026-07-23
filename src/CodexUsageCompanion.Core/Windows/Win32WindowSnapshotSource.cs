@@ -13,8 +13,6 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
     private const uint EventSystemForeground = 0x0003;
     private const uint EventSystemMoveSizeStart = 0x000A;
     private const uint EventSystemMoveSizeEnd = 0x000B;
-    private const uint WineventOutOfContext = 0x0000;
-    private const uint WineventSkipOwnProcess = 0x0002;
     private const int ObjidWindow = 0;
     private const int DwmwaExtendedFrameBounds = 9;
     private const int DwmwaCloaked = 14;
@@ -22,22 +20,21 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
     private const int GwlExstyle = -20;
     private const long WsExToolwindow = 0x00000080L;
 
-    private readonly WinEventDelegate _winEventCallback;
+    private readonly WindowEventCallback _winEventCallback;
     private readonly EnumWindowsDelegate _enumWindowsCallback;
     private readonly CodexProcessCatalog _processCatalog;
+    private readonly IWindowEventHookDispatcher? _hookDispatcher;
     private readonly AdaptiveFollowRateController _followRate = new();
     private readonly MovementActivityDetector _movementActivity = new();
     private readonly Process _currentProcess = Process.GetCurrentProcess();
     private readonly object _gate = new();
-    private readonly List<nint> _globalHooks = [];
-    private readonly List<nint> _processHooks = [];
+    private WindowEventHookRegistrar? _hookRegistrar;
     private LatestWindowFramePump<WindowChangeSignal>? _framePump;
     private Timer? _pollTimer;
     private Timer? _performanceTimer;
     private Timer? _movementInactivityTimer;
     private bool _started;
-    private bool _disposed;
-    private uint _hookedProcessId;
+    private volatile bool _disposed;
     private long _scheduledAtTimestamp;
     private TimeSpan _scheduledInterval;
     private TimeSpan _lastCpuTime;
@@ -48,13 +45,28 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
     private nint _lastMovementWindow;
 
     public Win32WindowSnapshotSource()
-        : this(new CodexProcessCatalog(new SystemProcessSnapshotProvider()))
+        : this(new CodexProcessCatalog(new SystemProcessSnapshotProvider()), null)
+    {
+    }
+
+    public Win32WindowSnapshotSource(IWindowEventHookDispatcher hookDispatcher)
+        : this(
+            new CodexProcessCatalog(new SystemProcessSnapshotProvider()),
+            hookDispatcher)
     {
     }
 
     public Win32WindowSnapshotSource(CodexProcessCatalog processCatalog)
+        : this(processCatalog, null)
+    {
+    }
+
+    public Win32WindowSnapshotSource(
+        CodexProcessCatalog processCatalog,
+        IWindowEventHookDispatcher? hookDispatcher)
     {
         _processCatalog = processCatalog ?? throw new ArgumentNullException(nameof(processCatalog));
+        _hookDispatcher = hookDispatcher;
         _winEventCallback = OnWinEvent;
         _enumWindowsCallback = OnEnumWindow;
     }
@@ -70,6 +82,11 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
         }
 
         _started = true;
+        _hookRegistrar = new WindowEventHookRegistrar(
+            _hookDispatcher
+                ?? SynchronizationContextWindowEventHookDispatcher.CaptureCurrent(),
+            new Win32WindowEventHookNative(),
+            _winEventCallback);
         _framePump = new LatestWindowFramePump<WindowChangeSignal>(
             new WaitableTimerWindowFrameClock());
         _framePump.FrameReady += RaiseChanged;
@@ -88,15 +105,13 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
             null,
             TimeSpan.FromSeconds(1),
             TimeSpan.FromSeconds(1));
-        foreach (WindowEventSubscription subscription in WindowEventSubscriptionPlanner.ForStartup())
-        {
-            AddHook(subscription, _globalHooks);
-        }
+        EnsureGlobalHooks();
     }
 
     public IReadOnlyList<CodexWindowCandidate> GetCandidates()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureGlobalHooks();
         var candidates = new List<CodexWindowCandidate>();
         _enumerationDestination = candidates;
         _knownCodexProcesses = _processCatalog.GetKnownProcesses();
@@ -115,11 +130,17 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
             _processCatalog.Invalidate();
         }
 
-        EnsureProcessHooks(candidates.Select(candidate => candidate.ProcessId).FirstOrDefault());
+        CodexWindowCandidate? hookCandidate = RefreshSelectedProcessGeneration(
+            candidates,
+            NativeGetForegroundWindow());
+        EnsureProcessHooks(hookCandidate);
         return candidates;
     }
 
-    public bool TryGetCandidate(nint handle, out CodexWindowCandidate candidate)
+    public bool TryGetCandidate(
+        nint handle,
+        out CodexWindowCandidate candidate,
+        bool refreshProcessGeneration = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         candidate = default!;
@@ -129,18 +150,31 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
         }
 
         _ = GetWindowThreadProcessId(handle, out uint processId);
-        IReadOnlyDictionary<uint, string> knownProcesses = _processCatalog.GetKnownProcesses();
-        if (!knownProcesses.TryGetValue(processId, out string? executablePath))
+        CodexProcessInfo? processInfo;
+        if (refreshProcessGeneration)
         {
-            _processCatalog.Invalidate();
-            knownProcesses = _processCatalog.GetKnownProcesses();
-            if (!knownProcesses.TryGetValue(processId, out executablePath))
+            if (!_processCatalog.TryRefreshKnownProcess(processId, out processInfo))
             {
                 return false;
             }
         }
+        else
+        {
+            IReadOnlyDictionary<uint, CodexProcessInfo> knownProcesses =
+                _processCatalog.GetKnownProcesses();
+            if (!knownProcesses.TryGetValue(processId, out processInfo))
+            {
+                _processCatalog.Invalidate();
+                knownProcesses = _processCatalog.GetKnownProcesses();
+                if (!knownProcesses.TryGetValue(processId, out processInfo))
+                {
+                    return false;
+                }
+            }
+        }
 
-        candidate = CreateCandidate(handle, processId, executablePath, includeTitle: false);
+        candidate = CreateCandidate(handle, processId, processInfo, includeTitle: false);
+        EnsureProcessHooks(candidate);
         return true;
     }
 
@@ -185,13 +219,10 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
             framePump.Dispose();
         }
 
-        foreach (nint hook in _globalHooks.Concat(_processHooks))
-        {
-            _ = UnhookWinEvent(hook);
-        }
-
-        _globalHooks.Clear();
-        _processHooks.Clear();
+        WindowEventHookRegistrar? hookRegistrar = Interlocked.Exchange(
+            ref _hookRegistrar,
+            null);
+        hookRegistrar?.Dispose();
         _currentProcess.Dispose();
     }
 
@@ -199,49 +230,86 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
     private static List<CodexWindowCandidate>? _enumerationDestination;
 
     [ThreadStatic]
-    private static IReadOnlyDictionary<uint, string>? _knownCodexProcesses;
+    private static IReadOnlyDictionary<uint, CodexProcessInfo>? _knownCodexProcesses;
 
-    private void AddHook(WindowEventSubscription subscription, ICollection<nint> destination)
+    private void EnsureProcessHooks(CodexWindowCandidate? candidate)
     {
-        nint hook = SetWinEventHook(
-            subscription.EventMin,
-            subscription.EventMax,
-            0,
-            _winEventCallback,
-            subscription.ProcessId,
-            0,
-            WineventOutOfContext | WineventSkipOwnProcess);
-        if (hook != 0)
+        WindowEventHookTarget target = candidate is null
+            ? default
+            : new WindowEventHookTarget(
+                candidate.ProcessId,
+                candidate.ProcessStartTimeUtcTicks);
+        WindowEventHookRegistrar? registrar = _hookRegistrar;
+        if (_disposed || registrar is null)
         {
-            destination.Add(hook);
+            return;
+        }
+
+        try
+        {
+            _ = registrar.EnsureProcessHooks(target);
+        }
+        catch (ObjectDisposedException) when (_disposed)
+        {
         }
     }
 
-    private void EnsureProcessHooks(uint processId)
+    private void EnsureGlobalHooks()
     {
-        lock (_gate)
+        WindowEventHookRegistrar? registrar = _hookRegistrar;
+        if (_disposed || registrar is null || registrar.GlobalHooksHealthy)
         {
-            if (_hookedProcessId == processId)
+            return;
+        }
+
+        try
+        {
+            _ = registrar.EnsureGlobalHooks(
+                WindowEventSubscriptionPlanner.ForStartup());
+        }
+        catch (ObjectDisposedException) when (_disposed)
+        {
+        }
+    }
+
+    private CodexWindowCandidate? RefreshSelectedProcessGeneration(
+        List<CodexWindowCandidate> candidates,
+        nint foregroundWindow)
+    {
+        while (true)
+        {
+            CodexWindowState? selected = CodexWindowSelector.Select(
+                candidates,
+                foregroundWindow);
+            if (selected is null)
             {
-                return;
+                return null;
             }
 
-            foreach (nint hook in _processHooks)
+            if (!_processCatalog.TryRefreshKnownProcess(
+                    selected.ProcessId,
+                    out CodexProcessInfo? processInfo))
             {
-                _ = UnhookWinEvent(hook);
+                candidates.RemoveAll(
+                    candidate => candidate.ProcessId == selected.ProcessId);
+                continue;
             }
 
-            _processHooks.Clear();
-            _hookedProcessId = processId;
-            if (processId == 0)
+            for (int index = 0; index < candidates.Count; index++)
             {
-                return;
+                CodexWindowCandidate candidate = candidates[index];
+                if (candidate.ProcessId == selected.ProcessId)
+                {
+                    candidates[index] = candidate with
+                    {
+                        ExecutablePath = processInfo.ExecutablePath,
+                        ProcessStartTimeUtcTicks = processInfo.ProcessStartTimeUtcTicks,
+                    };
+                }
             }
 
-            foreach (WindowEventSubscription subscription in WindowEventSubscriptionPlanner.ForCodexProcess(processId))
-            {
-                AddHook(subscription, _processHooks);
-            }
+            return candidates.FirstOrDefault(
+                candidate => candidate.Handle == selected.Handle);
         }
     }
 
@@ -257,6 +325,21 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
         if (_disposed || (eventType >= EventObjectDestroy && objectId != ObjidWindow))
         {
             return;
+        }
+
+        WindowEventHookRegistrar? registrar = _hookRegistrar;
+        if (eventType != EventSystemForeground
+            && windowHandle != 0
+            && registrar?.PossiblyOrphanedHooks == true)
+        {
+            _ = GetWindowThreadProcessId(windowHandle, out uint eventProcessId);
+            uint activeProcessId = registrar.BoundProcessTarget.ProcessId;
+            if (activeProcessId != 0
+                && eventProcessId != 0
+                && eventProcessId != activeProcessId)
+            {
+                return;
+            }
         }
 
         if (eventType >= EventObjectDestroy
@@ -452,7 +535,7 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
         uint processId;
         _ = GetWindowThreadProcessId(windowHandle, out processId);
         if (_knownCodexProcesses is null
-            || !_knownCodexProcesses.TryGetValue(processId, out string? executablePath))
+            || !_knownCodexProcesses.TryGetValue(processId, out CodexProcessInfo? processInfo))
         {
             return true;
         }
@@ -463,18 +546,18 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
             return true;
         }
 
-        destination.Add(CreateCandidate(windowHandle, processId, executablePath, includeTitle: true));
+        destination.Add(CreateCandidate(windowHandle, processId, processInfo, includeTitle: true));
         return true;
     }
 
     private static CodexWindowCandidate CreateCandidate(
         nint windowHandle,
         uint processId,
-        string executablePath,
+        CodexProcessInfo processInfo,
         bool includeTitle) =>
         new(
             windowHandle,
-            executablePath,
+            processInfo.ExecutablePath,
             includeTitle ? GetWindowTitle(windowHandle) : string.Empty,
             GetExtendedFrameBounds(windowHandle),
             GetWindowDpi(windowHandle),
@@ -483,7 +566,8 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
             IsCloaked(windowHandle),
             processId,
             IsZoomed(windowHandle),
-            (GetWindowLongPtr(windowHandle, GwlExstyle).ToInt64() & WsExToolwindow) != 0);
+            (GetWindowLongPtr(windowHandle, GwlExstyle).ToInt64() & WsExToolwindow) != 0,
+            processInfo.ProcessStartTimeUtcTicks);
 
     private static string GetWindowTitle(nint windowHandle)
     {
@@ -530,15 +614,6 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
 
     private delegate bool EnumWindowsDelegate(nint windowHandle, nint parameter);
 
-    private delegate void WinEventDelegate(
-        nint hook,
-        uint eventType,
-        nint windowHandle,
-        int objectId,
-        int childId,
-        uint eventThread,
-        uint eventTime);
-
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
     {
@@ -564,20 +639,6 @@ public sealed class Win32WindowSnapshotSource : IWindowSnapshotSource
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindow(nint windowHandle);
-
-    [DllImport("user32.dll")]
-    private static extern nint SetWinEventHook(
-        uint eventMin,
-        uint eventMax,
-        nint eventHookModule,
-        WinEventDelegate callback,
-        uint processId,
-        uint threadId,
-        uint flags);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool UnhookWinEvent(nint hook);
 
     [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")]
     private static extern nint NativeGetForegroundWindow();

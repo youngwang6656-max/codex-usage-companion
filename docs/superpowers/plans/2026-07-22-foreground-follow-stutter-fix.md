@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Eliminate false-foreground usage refreshes and prevent stale WPF work from overwriting successful native window translations.
+**Goal:** Eliminate false-foreground usage refreshes, repair WinEvent delivery after Codex process restarts, and prevent stale WPF work from overwriting successful native window translations.
 
-**Architecture:** `CodexWindowTracker` directly samples foreground HWNDs and publishes only genuine Codex main windows. A Core `WindowStateDispatchPlanner` decides whether a frame is native-only or needs full WPF state processing. `CompanionHost` performs native-only movement synchronously and uses Dispatcher for all other state.
+**Architecture:** `CodexWindowTracker` directly samples foreground HWNDs and publishes only genuine Codex main windows. A Core hook registrar owns all WinEvent install/rebind/unhook calls on the WPF message-loop thread and identifies process generations by PID plus start time. A Core `WindowStateDispatchPlanner` and sequence barrier decide whether a frame is native-only or needs full WPF state processing. `CompanionHost` performs native-only movement synchronously and uses Dispatcher for all other state.
 
 **Tech Stack:** .NET 8, C# 12, WPF, xUnit v3, Win32 events, Codex app-server JSON-RPC.
 
@@ -101,7 +101,11 @@ Place a testable planner and delayed-move-start state-resolution helper/decision
 
 - [ ] **Step 3: Apply the decision in `CompanionHost`**
 
-Include fallback `Poll` in native fast reposition. After a successful native move, do not queue a `NativeOnly` frame. Keep the full Dispatcher path for expanding/collapsing animation and all non-translation events. `MoveSizeStarted` and `MoveSizeEnded` always dispatch. Wire the Core delayed-move-start state-resolution behavior into the host before `MoveSizeStarted` layout, so it uses the tracker’s latest same-HWND state without replacing bounds already provided by managed restore. `MoveSizeEnded` records the normal restore point and performs final calibration.
+Include fallback `Poll` in native fast reposition. After a successful native move, do not queue a `NativeOnly` frame. Require every Dispatcher sequence to complete before native-only planning can resume, and publish only completed WPF planning snapshots. Keep the full Dispatcher path for expanding/collapsing animation and all non-translation events. `MoveSizeStarted` and `MoveSizeEnded` always dispatch. Wire the Core delayed-move-start state-resolution behavior into the host before `MoveSizeStarted` layout, so it uses the tracker’s latest same-lifetime state without replacing bounds already provided by managed restore. `MoveSizeEnded` records the normal restore point and performs final calibration.
+
+- [ ] **Step 3a: Rebind WinEvent hooks safely after a Codex restart**
+
+Marshal WinEvent install, process rebind, and unhook to the WPF message-loop owner. Mark a process binding healthy only after all subscriptions install; retry incomplete work without allowing a permanently invalid handle to block all future bindings. Recheck disposed state on the owner to close queued Ensure/Dispose races, and retry a failed global hook from fallback sampling. Propagate process start time into candidates and states so reused PID/HWND values start a fresh dispatcher lifecycle. Validate the selected PID generation on real foreground events and fallback polls; unchanged generations must avoid a second full path lookup, and zero start times are untrusted. Add real owner-thread, process-generation, partial-install, failed-unhook, dispose-race, global-retry, tracker-lifetime, and dispatch-barrier regression tests.
 
 - [ ] **Step 4: Verify GREEN and commit**
 

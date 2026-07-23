@@ -27,7 +27,9 @@ public static class CodexWindowSelector
                 selected.IsVisible && !selected.IsCloaked,
                 selected.IsMinimized,
                 selected.ExecutablePath!,
-                selected.IsMaximized);
+                selected.IsMaximized,
+                ProcessId: selected.ProcessId,
+                ProcessStartTimeUtcTicks: selected.ProcessStartTimeUtcTicks);
     }
 
     private static bool IsCodexDesktopWindow(CodexWindowCandidate candidate)
