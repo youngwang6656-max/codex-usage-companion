@@ -231,8 +231,7 @@ public sealed class CodexUsageClientTests
               "rateLimits": {
                 "planType": null,
                 "primary": {
-                  "usedPercent": {{usedPercent}},
-                  "windowDurationMins": 300
+                  "usedPercent": {{usedPercent}}
                 },
                 "secondary": null
               }

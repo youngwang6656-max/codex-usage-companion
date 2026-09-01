@@ -5,6 +5,9 @@ namespace CodexUsageCompanion.Protocol;
 
 public static class CodexProtocolParser
 {
+    private const int PrimaryWindowDurationMinutes = 5 * 60;
+    private const int SecondaryWindowDurationMinutes = 7 * 24 * 60;
+
     public static AccountResult ParseAccount(string json)
     {
         using JsonDocument document = Parse(json, "account/read");
@@ -81,7 +84,10 @@ public static class CodexProtocolParser
         }
     }
 
-    private static void CollectWindows(JsonElement element, ISet<RateLimitWindow> destination)
+    private static void CollectWindows(
+        JsonElement element,
+        ISet<RateLimitWindow> destination,
+        int? inferredDurationMinutes = null)
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
@@ -99,7 +105,7 @@ public static class CodexProtocolParser
             int? duration = element.TryGetProperty("windowDurationMins", out JsonElement durationElement)
                 && durationElement.TryGetInt32(out int parsedDuration)
                     ? parsedDuration
-                    : null;
+                    : inferredDurationMinutes;
 
             destination.Add(new RateLimitWindow(parsedUsedPercent, resetsAt, duration));
             return;
@@ -107,7 +113,13 @@ public static class CodexProtocolParser
 
         foreach (JsonProperty property in element.EnumerateObject())
         {
-            CollectWindows(property.Value, destination);
+            int? childDuration = property.Name switch
+            {
+                "primary" => PrimaryWindowDurationMinutes,
+                "secondary" => SecondaryWindowDurationMinutes,
+                _ => null,
+            };
+            CollectWindows(property.Value, destination, childDuration);
         }
     }
 
