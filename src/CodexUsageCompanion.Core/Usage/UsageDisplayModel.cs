@@ -1,14 +1,19 @@
+using System.Globalization;
+
 namespace CodexUsageCompanion.Usage;
 
 public sealed record UsageDisplayModel(
     string AccountText,
     string StatusText,
     bool IsSynced,
-    string LimitLabel,
-    string RemainingText,
-    double ProgressValue,
-    bool IsProgressKnown,
-    string ResetTimeText,
+    string WeeklyPercentText,
+    string WeeklyResetText,
+    double WeeklyProgressValue,
+    bool IsWeeklyProgressKnown,
+    string FiveHourPercentText,
+    string FiveHourResetText,
+    double FiveHourProgressValue,
+    bool IsFiveHourProgressKnown,
     string ResetCreditsText)
 {
     public static UsageDisplayModel FromSnapshot(UsageSnapshot snapshot, TimeZoneInfo timeZone)
@@ -27,12 +32,8 @@ public sealed record UsageDisplayModel(
             SyncState.Disabled => "已关闭",
             _ => "未同步",
         };
-        string remainingText = snapshot.RemainingPercent is int remaining
-            ? $"剩余 {remaining}%"
-            : "剩余 —";
-        string resetTimeText = snapshot.ResetsAt is DateTimeOffset resetsAt
-            ? FormatResetTime(resetsAt, timeZone)
-            : "重置时间 —";
+        UsageLimitSnapshot weekly = snapshot.WeeklyLimit;
+        UsageLimitSnapshot fiveHour = snapshot.FiveHourLimit;
         string resetCreditsText = snapshot.AvailableResetCount is int credits
             ? $"可用重置 {credits}次"
             : "可用重置 —";
@@ -41,17 +42,39 @@ public sealed record UsageDisplayModel(
             accountText,
             statusText,
             snapshot.State == SyncState.Synced,
-            "每周使用限制",
-            remainingText,
-            snapshot.RemainingPercent ?? 0,
-            snapshot.RemainingPercent is not null,
-            resetTimeText,
+            FormatPercent(weekly.RemainingPercent),
+            FormatWeeklyReset(weekly.ResetsAt, timeZone),
+            weekly.RemainingPercent ?? 0,
+            weekly.RemainingPercent is not null,
+            FormatPercent(fiveHour.RemainingPercent),
+            FormatFiveHourReset(fiveHour.ResetsAt, timeZone),
+            fiveHour.RemainingPercent ?? 0,
+            fiveHour.RemainingPercent is not null,
             resetCreditsText);
     }
 
-    private static string FormatResetTime(DateTimeOffset resetsAt, TimeZoneInfo timeZone)
+    private static string FormatPercent(int? remainingPercent) =>
+        remainingPercent is int remaining ? $"{remaining}%" : "—";
+
+    private static string FormatWeeklyReset(DateTimeOffset? resetsAt, TimeZoneInfo timeZone)
     {
-        DateTimeOffset local = TimeZoneInfo.ConvertTime(resetsAt, timeZone);
-        return $"重置时间 {local.Month}月{local.Day}日";
+        if (resetsAt is not DateTimeOffset value)
+        {
+            return "—";
+        }
+
+        DateTimeOffset local = TimeZoneInfo.ConvertTime(value, timeZone);
+        return $"{local.Month}月{local.Day}日";
+    }
+
+    private static string FormatFiveHourReset(DateTimeOffset? resetsAt, TimeZoneInfo timeZone)
+    {
+        if (resetsAt is not DateTimeOffset value)
+        {
+            return "—";
+        }
+
+        DateTimeOffset local = TimeZoneInfo.ConvertTime(value, timeZone);
+        return local.ToString("HH:mm", CultureInfo.InvariantCulture);
     }
 }

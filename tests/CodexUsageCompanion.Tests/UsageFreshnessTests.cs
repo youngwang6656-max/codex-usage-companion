@@ -22,7 +22,10 @@ public sealed class UsageFreshnessTests
     [Fact]
     public void OnConnectionFailure_ClearsValuesAfterFiveMinutes()
     {
-        UsageSnapshot previous = new("Plus", 46, UpdatedAt.AddDays(7), 1, SyncState.Synced, UpdatedAt);
+        UsageSnapshot previous = new("Plus", 46, UpdatedAt.AddDays(7), 1, SyncState.Synced, UpdatedAt)
+        {
+            FiveHourLimit = new UsageLimitSnapshot(82, UpdatedAt.AddHours(2)),
+        };
 
         UsageSnapshot result = UsageFreshness.OnConnectionFailure(previous, UpdatedAt.AddMinutes(5));
 
@@ -30,6 +33,8 @@ public sealed class UsageFreshnessTests
         Assert.Equal("Plus", result.PlanLabel);
         Assert.Null(result.RemainingPercent);
         Assert.Null(result.ResetsAt);
+        Assert.Null(result.FiveHourLimit.RemainingPercent);
+        Assert.Null(result.FiveHourLimit.ResetsAt);
         Assert.Null(result.AvailableResetCount);
     }
 

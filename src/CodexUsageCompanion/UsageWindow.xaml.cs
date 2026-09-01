@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using CodexUsageCompanion.Usage;
@@ -41,14 +42,32 @@ public partial class UsageWindow : Window
 
         PlanText.Text = snapshot.PlanLabel is null ? string.Empty : $"· {snapshot.PlanLabel}";
         StatusText.Text = display.StatusText;
-        LimitText.Text = display.LimitLabel;
-        RemainingText.Text = display.RemainingText;
-        ResetTimeText.Text = display.ResetTimeText;
+        WeeklyPercentText.Text = display.WeeklyPercentText;
+        WeeklyResetText.Text = display.WeeklyResetText;
+        FiveHourPercentText.Text = display.FiveHourPercentText;
+        FiveHourResetText.Text = display.FiveHourResetText;
         ResetCreditsText.Text = display.ResetCreditsText;
         SyncDot.Fill = (Brush)FindResource(display.IsSynced ? "SyncedBrush" : "InactiveBrush");
-        ProgressFill.Width = display.IsProgressKnown
-            ? Math.Clamp(display.ProgressValue, 0, 100)
-            : 0;
+
+        UsageProgressGeometry geometry = UsageProgressGeometry.Create(
+            display.IsWeeklyProgressKnown ? (int)display.WeeklyProgressValue : null,
+            display.IsFiveHourProgressKnown ? (int)display.FiveHourProgressValue : null,
+            totalWidth: 96,
+            arcWidth: 8);
+        WeeklyProgressFill.Width = geometry.WeeklyFillWidth;
+        FiveHourProgressShade.Width = geometry.FiveHourShadeWidth;
+        FiveHourProgressShade.Visibility = geometry.IsFiveHourKnown
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        Visibility boundaryVisibility = geometry.IsFiveHourArcVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        FiveHourBoundaryUnderlay.Visibility = boundaryVisibility;
+        FiveHourBoundary.Visibility = boundaryVisibility;
+        FiveHourBoundaryUnderlay.Width = geometry.FiveHourArcWidth;
+        FiveHourBoundary.Width = geometry.FiveHourArcWidth;
+        Canvas.SetLeft(FiveHourBoundaryUnderlay, geometry.FiveHourArcLeft);
+        Canvas.SetLeft(FiveHourBoundary, geometry.FiveHourArcLeft);
     }
 
     public void SetVisibilityButtonVisible(bool visible) =>

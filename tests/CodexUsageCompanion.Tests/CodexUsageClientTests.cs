@@ -52,6 +52,37 @@ public sealed class CodexUsageClientTests
         Assert.Equal(1, session.RateLimitReads);
         Assert.Equal("Plus", result.PlanLabel);
         Assert.Equal(40, result.RemainingPercent);
+        Assert.Equal(80, result.FiveHourLimit.RemainingPercent);
+        Assert.Equal(Now.AddHours(2), result.FiveHourLimit.ResetsAt);
+        Assert.Equal(1, result.AvailableResetCount);
+    }
+
+    [Fact]
+    public async Task FiveHourOnlyNotification_PreservesWeeklyAndMissingResetWithoutRefetching()
+    {
+        var session = new FakeSession();
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromHours(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        var refreshed = new TaskCompletionSource<UsageSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.SnapshotChanged += (_, snapshot) =>
+        {
+            if (snapshot.FiveHourLimit.RemainingPercent == 65)
+            {
+                refreshed.TrySetResult(snapshot);
+            }
+        };
+
+        session.NotifyRateLimitsUpdated(FakeSession.FiveHourOnlyNotificationJsonFor(usedPercent: 35));
+        UsageSnapshot result = await refreshed.Task.WaitAsync(
+            TimeSpan.FromSeconds(2),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, session.AccountReads);
+        Assert.Equal(1, session.RateLimitReads);
+        Assert.Equal(46, result.WeeklyLimit.RemainingPercent);
+        Assert.Equal(Now.AddDays(7), result.WeeklyLimit.ResetsAt);
+        Assert.Equal(65, result.FiveHourLimit.RemainingPercent);
+        Assert.Equal(Now.AddHours(2), result.FiveHourLimit.ResetsAt);
         Assert.Equal(1, result.AvailableResetCount);
     }
 
@@ -157,11 +188,18 @@ public sealed class CodexUsageClientTests
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-        public static string RateLimitsJsonFor(double usedPercent, string? planType = null) => $$"""
+        public static string RateLimitsJsonFor(
+            double usedPercent,
+            string? planType = null,
+            double fiveHourUsedPercent = 20) => $$"""
             {
               "rateLimits": {
                 "planType": {{(planType is null ? "null" : $"\"{planType}\"")}},
-                "primary": null,
+                "primary": {
+                  "usedPercent": {{fiveHourUsedPercent}},
+                  "resetsAt": {{Now.AddHours(2).ToUnixTimeSeconds()}},
+                  "windowDurationMins": 300
+                },
                 "secondary": {
                   "usedPercent": {{usedPercent}},
                   "resetsAt": {{Now.AddDays(7).ToUnixTimeSeconds()}},
@@ -184,6 +222,19 @@ public sealed class CodexUsageClientTests
                   "resetsAt": {{Now.AddDays(7).ToUnixTimeSeconds()}},
                   "windowDurationMins": 10080
                 }
+              }
+            }
+            """;
+
+        public static string FiveHourOnlyNotificationJsonFor(double usedPercent) => $$"""
+            {
+              "rateLimits": {
+                "planType": null,
+                "primary": {
+                  "usedPercent": {{usedPercent}},
+                  "windowDurationMins": 300
+                },
+                "secondary": null
               }
             }
             """;

@@ -20,18 +20,26 @@ public sealed class UsageDisplayModelTests
             new DateTimeOffset(2026, 7, 21, 16, 0, 0, TimeSpan.Zero),
             1,
             SyncState.Synced,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow)
+        {
+            FiveHourLimit = new UsageLimitSnapshot(
+                82,
+                new DateTimeOffset(2026, 7, 22, 6, 30, 0, TimeSpan.Zero)),
+        };
 
         UsageDisplayModel model = UsageDisplayModel.FromSnapshot(snapshot, China);
 
         Assert.Equal("Codex · Plus", model.AccountText);
         Assert.Equal("已同步", model.StatusText);
         Assert.True(model.IsSynced);
-        Assert.Equal("每周使用限制", model.LimitLabel);
-        Assert.Equal("剩余 46%", model.RemainingText);
-        Assert.Equal(46, model.ProgressValue);
-        Assert.True(model.IsProgressKnown);
-        Assert.Equal("重置时间 7月22日", model.ResetTimeText);
+        Assert.Equal("46%", model.WeeklyPercentText);
+        Assert.Equal("7月22日", model.WeeklyResetText);
+        Assert.Equal(46, model.WeeklyProgressValue);
+        Assert.True(model.IsWeeklyProgressKnown);
+        Assert.Equal("82%", model.FiveHourPercentText);
+        Assert.Equal("14:30", model.FiveHourResetText);
+        Assert.Equal(82, model.FiveHourProgressValue);
+        Assert.True(model.IsFiveHourProgressKnown);
         Assert.Equal("可用重置 1次", model.ResetCreditsText);
     }
 
@@ -65,9 +73,12 @@ public sealed class UsageDisplayModelTests
         Assert.Equal("Codex", model.AccountText);
         Assert.Equal(expectedStatus, model.StatusText);
         Assert.False(model.IsSynced);
-        Assert.Equal("剩余 —", model.RemainingText);
-        Assert.Equal("重置时间 —", model.ResetTimeText);
+        Assert.Equal("—", model.WeeklyPercentText);
+        Assert.Equal("—", model.WeeklyResetText);
+        Assert.Equal("—", model.FiveHourPercentText);
+        Assert.Equal("—", model.FiveHourResetText);
         Assert.Equal("可用重置 —", model.ResetCreditsText);
-        Assert.False(model.IsProgressKnown);
+        Assert.False(model.IsWeeklyProgressKnown);
+        Assert.False(model.IsFiveHourProgressKnown);
     }
 }

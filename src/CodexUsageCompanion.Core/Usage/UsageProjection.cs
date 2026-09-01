@@ -3,6 +3,7 @@ namespace CodexUsageCompanion.Usage;
 public static class UsageProjection
 {
     private const int MinimumWeeklyWindowMinutes = 6 * 24 * 60;
+    private const int FiveHourWindowMinutes = 5 * 60;
 
     private static readonly IReadOnlyDictionary<string, string> PlanLabels =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -34,6 +35,10 @@ public static class UsageProjection
             .OrderByDescending(window => window.WindowDurationMinutes)
             .FirstOrDefault();
 
+        RateLimitWindow? fiveHourWindow = windows
+            .Where(window => window.WindowDurationMinutes == FiveHourWindowMinutes)
+            .FirstOrDefault();
+
         int? remainingPercent = weeklyWindow is null
             ? null
             : (int)Math.Round(
@@ -52,11 +57,30 @@ public static class UsageProjection
             resetsAt,
             availableResetCount,
             SyncState.Synced,
-            now);
+            now)
+        {
+            FiveHourLimit = ProjectLimit(fiveHourWindow),
+        };
     }
 
     public static string? GetPlanLabel(string? planType) =>
         planType is not null && PlanLabels.TryGetValue(planType, out string? label)
             ? label
             : null;
+
+    private static UsageLimitSnapshot ProjectLimit(RateLimitWindow? window)
+    {
+        if (window is null)
+        {
+            return UsageLimitSnapshot.Unknown;
+        }
+
+        int remainingPercent = (int)Math.Round(
+            Math.Clamp(100 - window.UsedPercent, 0, 100),
+            MidpointRounding.AwayFromZero);
+        DateTimeOffset? resetsAt = window.ResetsAtUnixSeconds is long unixSeconds
+            ? DateTimeOffset.FromUnixTimeSeconds(unixSeconds)
+            : null;
+        return new UsageLimitSnapshot(remainingPercent, resetsAt);
+    }
 }

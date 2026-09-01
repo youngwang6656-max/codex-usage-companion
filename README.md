@@ -1,6 +1,6 @@
 # Codex 用量伴随组件
 
-Windows 11 x64 原生 WPF 组件，在 Codex Desktop 窗口下方显示每周剩余用量、重置时间、可用重置次数和当前会员类型。
+Windows 11 x64 原生 WPF 组件，在 Codex Desktop 窗口下方显示 1 周与 5 小时剩余用量、各自重置时间、可用重置次数和当前会员类型。
 
 ## 行为
 
@@ -15,7 +15,7 @@ Windows 11 x64 原生 WPF 组件，在 Codex Desktop 窗口下方显示每周剩
 - 全屏窗口的正常还原点在动画前冻结，二次点击最大化后仍恢复全屏前的位置与尺寸。
 - 可见性偏好与全屏展开策略保存在 `%LOCALAPPDATA%\CodexUsageCompanion\settings.json`；不保存截图、定位缓存、账户或额度数据。
 - 文字使用 Codex Windows 字体栈：`Segoe UI, Microsoft YaHei UI`，统一 14 px。
-- 仅显示接近每周周期的额度窗口，不显示旧的 5 小时限制。
+- 同时显示接近每周周期的额度窗口与 5 小时额度窗口，并通过共享胶囊进度条保持两者可比较。
 - 不读取 `~/.codex/auth.json`，不保存令牌、邮箱或 app-server 响应。
 
 ## 首次认证
