@@ -93,6 +93,21 @@ public static class UsageProgressGeometryFactory
         return chrome;
     }
 
+    public static Geometry CreateChromeClipGeometry(UsageProgressGeometry geometry)
+    {
+        double strokeInset = geometry.StrokeThickness / 2;
+        var footprint = new RectangleGeometry(
+            new Rect(
+                geometry.OutlineLeft - strokeInset,
+                geometry.OutlineTop - strokeInset,
+                (geometry.OutlineRight - geometry.OutlineLeft) + geometry.StrokeThickness,
+                (geometry.OutlineBottom - geometry.OutlineTop) + geometry.StrokeThickness),
+            geometry.CapRadius + strokeInset,
+            geometry.CapRadius + strokeInset);
+        footprint.Freeze();
+        return footprint;
+    }
+
     private static Geometry CreateCapsuleInterior(UsageProgressGeometry geometry)
     {
         var capsule = new RectangleGeometry(

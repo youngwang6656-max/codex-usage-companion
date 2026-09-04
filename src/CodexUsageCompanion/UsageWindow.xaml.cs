@@ -58,6 +58,7 @@ public partial class UsageWindow : Window
             geometry,
             geometry.FiveHourEndpointX);
         UsageProgressChrome.Data = UsageProgressGeometryFactory.CreateProgressChromeGeometry(geometry);
+        UsageProgressChrome.Clip = UsageProgressGeometryFactory.CreateChromeClipGeometry(geometry);
     }
 
     public void SetVisibilityButtonVisible(bool visible) =>
