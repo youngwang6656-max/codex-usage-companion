@@ -1,51 +1,64 @@
 namespace CodexUsageCompanion.Usage;
 
 public sealed record UsageProgressGeometry(
-    double WeeklyFillWidth,
-    double FiveHourShadeWidth,
-    double FiveHourArcLeft,
-    double FiveHourArcWidth,
+    double TotalWidth,
+    double TotalHeight,
+    double StrokeThickness,
+    double CapRadius,
+    double OutlineLeft,
+    double OutlineRight,
+    double OutlineTop,
+    double OutlineBottom,
+    double WeeklyEndpointX,
+    double FiveHourEndpointX,
+    double FiveHourBoundaryCenterX,
     bool IsWeeklyKnown,
     bool IsFiveHourKnown,
     bool IsFiveHourArcVisible)
 {
-    private const double DefaultTotalWidth = 100;
-    private const double DefaultArcWidth = 9;
+    private const double DefaultTotalWidth = 132;
+    private const double DefaultTotalHeight = 11;
+    private const double DefaultStrokeThickness = 1.5;
+    private const double DefaultCapRadius = 4.75;
 
     public static UsageProgressGeometry Create(
         int? weeklyRemainingPercent,
-        int? fiveHourRemainingPercent,
-        double totalWidth = DefaultTotalWidth,
-        double arcWidth = DefaultArcWidth)
+        int? fiveHourRemainingPercent)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(totalWidth);
-        ArgumentOutOfRangeException.ThrowIfNegative(arcWidth);
-
         bool isWeeklyKnown = weeklyRemainingPercent is not null;
         bool isFiveHourKnown = fiveHourRemainingPercent is not null;
-        double weeklyWidth = Scale(weeklyRemainingPercent, totalWidth);
-        double fiveHourWidth = Scale(fiveHourRemainingPercent, totalWidth);
-        double effectiveArcWidth = Math.Min(arcWidth, fiveHourWidth);
-        double arcLeft = Math.Max(0, fiveHourWidth - effectiveArcWidth);
-        bool isArcVisible = isFiveHourKnown && fiveHourWidth > 0 && fiveHourWidth < totalWidth;
+        double outlineInset = DefaultStrokeThickness / 2;
+        double outlineRight = DefaultTotalWidth - outlineInset;
+        double outlineBottom = DefaultTotalHeight - outlineInset;
+        double weeklyEndpoint = Scale(weeklyRemainingPercent, outlineInset, outlineRight);
+        double fiveHourEndpoint = Scale(fiveHourRemainingPercent, outlineInset, outlineRight);
+        bool isArcVisible = isFiveHourKnown
+            && fiveHourRemainingPercent is > 0 and < 100;
 
         return new UsageProgressGeometry(
-            weeklyWidth,
-            fiveHourWidth,
-            arcLeft,
-            effectiveArcWidth,
+            DefaultTotalWidth,
+            DefaultTotalHeight,
+            DefaultStrokeThickness,
+            DefaultCapRadius,
+            outlineInset,
+            outlineRight,
+            outlineInset,
+            outlineBottom,
+            weeklyEndpoint,
+            fiveHourEndpoint,
+            fiveHourEndpoint - DefaultCapRadius,
             isWeeklyKnown,
             isFiveHourKnown,
             isArcVisible);
     }
 
-    private static double Scale(int? remainingPercent, double totalWidth)
+    private static double Scale(int? remainingPercent, double start, double end)
     {
         if (remainingPercent is not int value)
         {
-            return 0;
+            return start;
         }
 
-        return totalWidth * Math.Clamp(value, 0, 100) / 100d;
+        return start + ((end - start) * Math.Clamp(value, 0, 100) / 100d);
     }
 }

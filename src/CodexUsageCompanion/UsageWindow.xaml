@@ -108,59 +108,31 @@
                            Margin="7,0,0,0"
                            VerticalAlignment="Center" />
                 <Grid x:Name="UsageProgressBar"
-                      Width="100"
-                      Height="12"
+                      Width="132"
+                      Height="11"
                       Margin="12,0,0,0"
                       VerticalAlignment="Center"
-                      SnapsToDevicePixels="True">
-                    <Grid Width="96"
-                          Height="8"
-                          HorizontalAlignment="Center"
-                          VerticalAlignment="Center"
-                          ClipToBounds="True">
-                        <Border Background="#29292E" CornerRadius="4" />
-                        <Border x:Name="WeeklyProgressFill"
-                                Width="0"
-                                Background="{StaticResource ProgressBrush}"
-                                CornerRadius="4"
-                                HorizontalAlignment="Left" />
-                        <Border x:Name="FiveHourProgressShade"
-                                Width="0"
-                                Background="#8D8D94"
-                                Opacity="0.48"
-                                CornerRadius="4"
-                                HorizontalAlignment="Left" />
-                    </Grid>
-                    <Canvas Width="96"
-                            Height="8"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            IsHitTestVisible="False">
-                        <Path x:Name="FiveHourBoundaryUnderlay"
-                              Width="0"
-                              Height="8"
-                              Stretch="Fill"
-                              Stroke="#171719"
-                              StrokeThickness="3.4"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              Data="M 0,0 C 1,0 1,1 0,1"
-                              Visibility="Collapsed" />
-                        <Path x:Name="FiveHourBoundary"
-                              Width="0"
-                              Height="8"
-                              Stretch="Fill"
-                              Stroke="#EEEEF1"
-                              StrokeThickness="1.7"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              Data="M 0,0 C 1,0 1,1 0,1"
-                              Visibility="Collapsed" />
-                    </Canvas>
-                    <Border Background="Transparent"
-                            BorderBrush="#E2E2E6"
-                            BorderThickness="1.7"
-                            CornerRadius="6" />
+                      SnapsToDevicePixels="True"
+                      ClipToBounds="True"
+                      IsHitTestVisible="False">
+                    <Path Fill="#29292E">
+                        <Path.Data>
+                            <RectangleGeometry Rect="0.75,0.75,130.5,9.5"
+                                               RadiusX="4.75"
+                                               RadiusY="4.75" />
+                        </Path.Data>
+                    </Path>
+                    <Path x:Name="WeeklyProgressFill"
+                          Fill="{StaticResource ProgressBrush}" />
+                    <Path x:Name="FiveHourProgressShade"
+                          Fill="#8D8D94"
+                          Opacity="0.34" />
+                    <Path x:Name="UsageProgressChrome"
+                          Stroke="#F1F1F4"
+                          Opacity="0.76"
+                          StrokeThickness="1.5"
+                          StrokeStartLineCap="Flat"
+                          StrokeEndLineCap="Flat" />
                 </Grid>
                 <TextBlock x:Name="ResetCreditsText"
                            Foreground="{StaticResource SecondaryTextBrush}"
