@@ -15,6 +15,8 @@ $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runName = 'CodexUsageCompanion'
 $shutdownEventName = 'Local\CodexUsageCompanion.Shutdown'
 
+. (Join-Path $PSScriptRoot 'Start-CompanionDetached.ps1')
+
 if (-not (Test-Path -LiteralPath (Join-Path $SourceDirectory 'CodexUsageCompanion.exe'))) {
     throw "Published component not found in $SourceDirectory. Run installer\Build.ps1 first."
 }
@@ -63,7 +65,7 @@ New-ItemProperty `
     -Value ('"{0}" --background' -f $executable) `
     -Force | Out-Null
 
-Start-Process -FilePath $executable -ArgumentList '--background' -WindowStyle Hidden
+Start-CompanionDetached -Executable $executable -WorkingDirectory $installDirectory
 
 Write-Host 'Codex Usage Companion installed.'
 Write-Host "Executable: $executable"
