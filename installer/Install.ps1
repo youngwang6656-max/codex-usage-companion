@@ -89,4 +89,4 @@ catch {
 
 Write-Host 'Codex Usage Companion installed.'
 Write-Host "Executable: $executable"
-Write-Host 'Startup: current Windows user (Task Scheduler supervised)'
+Write-Host 'Startup: current Windows user (logon and Codex Desktop launch triggers)'

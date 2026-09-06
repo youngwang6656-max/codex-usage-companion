@@ -24,13 +24,17 @@ function New-CompanionStartupTaskXml {
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Keeps Codex Usage Companion available after Codex Desktop updates or unexpected exits.</Description>
+    <Description>Starts Codex Usage Companion at user logon and whenever Codex Desktop launches.</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
       <Enabled>true</Enabled>
       <UserId>$escapedUserId</UserId>
     </LogonTrigger>
+    <EventTrigger>
+      <Enabled>true</Enabled>
+      <Subscription><![CDATA[<QueryList><Query Id='0' Path='Microsoft-Windows-AppModel-Runtime/Admin'><Select Path='Microsoft-Windows-AppModel-Runtime/Admin'>*[System[Provider[@Name='Microsoft-Windows-AppModel-Runtime'] and EventID=201] and EventData[Data[@Name='ApplicationName']='OpenAI.Codex_2p2nqsd0c76g0!App']]</Select></Query></QueryList>]]></Subscription>
+    </EventTrigger>
   </Triggers>
   <Principals>
     <Principal id="CurrentUser">
@@ -57,10 +61,6 @@ function New-CompanionStartupTaskXml {
     <WakeToRun>false</WakeToRun>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Priority>7</Priority>
-    <RestartOnFailure>
-      <Interval>PT1M</Interval>
-      <Count>10</Count>
-    </RestartOnFailure>
   </Settings>
   <Actions Context="CurrentUser">
     <Exec>

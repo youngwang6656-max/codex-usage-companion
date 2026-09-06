@@ -138,7 +138,7 @@ function Select-TaskXmlText {
     return $node.InnerText
 }
 
-function Test-TaskDefinitionSupervisesTheCompanionWithoutPolling {
+function Test-TaskDefinitionStartsAtLogonAndWhenCodexLaunches {
     $executable = 'C:\Program Files\Codex Usage Companion\CodexUsageCompanion.exe'
     $workingDirectory = 'C:\Program Files\Codex Usage Companion'
     $userId = 'MATEBOOK14\WangYan'
@@ -151,12 +151,17 @@ function Test-TaskDefinitionSupervisesTheCompanionWithoutPolling {
     Assert-Equal -Expected '--background' -Actual (Select-TaskXmlText $document '//t:Actions/t:Exec/t:Arguments') -Description 'Task action should use background mode'
     Assert-Equal -Expected $workingDirectory -Actual (Select-TaskXmlText $document '//t:Actions/t:Exec/t:WorkingDirectory') -Description 'Task action should use the install directory'
     Assert-Equal -Expected $userId -Actual (Select-TaskXmlText $document '//t:Triggers/t:LogonTrigger/t:UserId') -Description 'Logon trigger should target the current user'
+    $expectedSubscription = "<QueryList><Query Id='0' Path='Microsoft-Windows-AppModel-Runtime/Admin'><Select Path='Microsoft-Windows-AppModel-Runtime/Admin'>*[System[Provider[@Name='Microsoft-Windows-AppModel-Runtime'] and EventID=201] and EventData[Data[@Name='ApplicationName']='OpenAI.Codex_2p2nqsd0c76g0!App']]</Select></Query></QueryList>"
+    Assert-Equal -Expected $expectedSubscription -Actual (Select-TaskXmlText $document '//t:Triggers/t:EventTrigger/t:Subscription') -Description 'Event trigger should match the stable Codex application identity across package versions'
+    Assert-Equal -Expected 'true' -Actual (Select-TaskXmlText $document '//t:Triggers/t:EventTrigger/t:Enabled') -Description 'Codex launch recovery trigger should be enabled'
     Assert-Equal -Expected $userId -Actual (Select-TaskXmlText $document '//t:Principals/t:Principal/t:UserId') -Description 'Task principal should target the current user'
     Assert-Equal -Expected 'InteractiveToken' -Actual (Select-TaskXmlText $document '//t:Principals/t:Principal/t:LogonType') -Description 'Task should require only the interactive user token'
     Assert-Equal -Expected 'LeastPrivilege' -Actual (Select-TaskXmlText $document '//t:Principals/t:Principal/t:RunLevel') -Description 'Task should not request elevation'
     Assert-Equal -Expected 'IgnoreNew' -Actual (Select-TaskXmlText $document '//t:Settings/t:MultipleInstancesPolicy') -Description 'Task Scheduler should suppress duplicate launches'
-    Assert-Equal -Expected 'PT1M' -Actual (Select-TaskXmlText $document '//t:Settings/t:RestartOnFailure/t:Interval') -Description 'Unexpected exits should be retried after one minute'
-    Assert-Equal -Expected '10' -Actual (Select-TaskXmlText $document '//t:Settings/t:RestartOnFailure/t:Count') -Description 'Update interruptions should receive a bounded retry window'
+    $namespaceManager = [System.Xml.XmlNamespaceManager]::new($document.NameTable)
+    $namespaceManager.AddNamespace('t', 'http://schemas.microsoft.com/windows/2004/02/mit/task')
+    $restartNode = $document.SelectSingleNode('//t:Settings/t:RestartOnFailure', $namespaceManager)
+    Assert-True -Condition ($null -eq $restartNode) -Description 'Task should not claim unsupported recovery from arbitrary external termination'
     Assert-Equal -Expected 'PT0S' -Actual (Select-TaskXmlText $document '//t:Settings/t:ExecutionTimeLimit') -Description 'The background listener should not have a time limit'
     Assert-Equal -Expected 'true' -Actual (Select-TaskXmlText $document '//t:Settings/t:StartWhenAvailable') -Description 'A missed logon launch should run when available'
     Assert-Equal -Expected 'false' -Actual (Select-TaskXmlText $document '//t:Settings/t:DisallowStartIfOnBatteries') -Description 'Laptop battery power should not suppress the listener'
@@ -296,7 +301,7 @@ function Test-UninstallIgnoresOnlyAMissingTask {
     Assert-True -Condition (-not $deniedRunState.Removed) -Description 'Legacy Run cleanup should wait until task deletion succeeds'
 }
 
-Test-TaskDefinitionSupervisesTheCompanionWithoutPolling
+Test-TaskDefinitionStartsAtLogonAndWhenCodexLaunches
 Test-InstallRegistersSupervisorBeforeRemovingLegacyRunEntry
 Test-InstallKeepsLegacyRunEntryWhenRegistrationFails
 Test-StartUsesTheRegisteredTask
