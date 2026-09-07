@@ -43,6 +43,52 @@ public sealed class UsageDisplayModelTests
         Assert.Equal("可用重置 1次", model.ResetCreditsText);
     }
 
+    [Theory]
+    [InlineData(2026, 9, 7, 1, 7, "9月7日", "09:07")]
+    [InlineData(2026, 12, 31, 16, 5, "1月1日", "00:05")]
+    [InlineData(2026, 9, 7, 15, 59, "9月7日", "23:59")]
+    public void FromSnapshot_WeeklyDateAndTimeUseSameChinaResetInstant(
+        int year,
+        int month,
+        int day,
+        int hour,
+        int minute,
+        string expectedDate,
+        string expectedTime)
+    {
+        var snapshot = new UsageSnapshot(
+            "Plus",
+            46,
+            new DateTimeOffset(year, month, day, hour, minute, 0, TimeSpan.Zero),
+            1,
+            SyncState.Synced,
+            new DateTimeOffset(2020, 1, 1, 12, 34, 0, TimeSpan.Zero));
+
+        UsageDisplayModel model = UsageDisplayModel.FromSnapshot(snapshot, China);
+
+        Assert.Equal(expectedDate, model.WeeklyResetText);
+        Assert.Equal(expectedTime, model.WeeklyResetTimeText);
+        Assert.True(model.IsWeeklyResetKnown);
+    }
+
+    [Fact]
+    public void FromSnapshot_MissingWeeklyResetCannotRevealATime()
+    {
+        var snapshot = new UsageSnapshot(
+            "Plus",
+            46,
+            null,
+            0,
+            SyncState.Synced,
+            DateTimeOffset.UtcNow);
+
+        UsageDisplayModel model = UsageDisplayModel.FromSnapshot(snapshot, China);
+
+        Assert.Equal("—", model.WeeklyResetText);
+        Assert.Equal("—", model.WeeklyResetTimeText);
+        Assert.False(model.IsWeeklyResetKnown);
+    }
+
     [Fact]
     public void FromSnapshot_DistinguishesZeroCreditsFromUnknownCredits()
     {
@@ -75,10 +121,12 @@ public sealed class UsageDisplayModelTests
         Assert.False(model.IsSynced);
         Assert.Equal("—", model.WeeklyPercentText);
         Assert.Equal("—", model.WeeklyResetText);
+        Assert.Equal("—", model.WeeklyResetTimeText);
         Assert.Equal("—", model.FiveHourPercentText);
         Assert.Equal("—", model.FiveHourResetText);
         Assert.Equal("可用重置 —", model.ResetCreditsText);
         Assert.False(model.IsWeeklyProgressKnown);
+        Assert.False(model.IsWeeklyResetKnown);
         Assert.False(model.IsFiveHourProgressKnown);
     }
 }

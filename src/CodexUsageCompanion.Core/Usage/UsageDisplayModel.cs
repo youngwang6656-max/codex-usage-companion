@@ -16,6 +16,10 @@ public sealed record UsageDisplayModel(
     bool IsFiveHourProgressKnown,
     string ResetCreditsText)
 {
+    public string WeeklyResetTimeText { get; init; } = "—";
+
+    public bool IsWeeklyResetKnown { get; init; }
+
     public static UsageDisplayModel FromSnapshot(UsageSnapshot snapshot, TimeZoneInfo timeZone)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -50,7 +54,11 @@ public sealed record UsageDisplayModel(
             FormatFiveHourReset(fiveHour.ResetsAt, timeZone),
             fiveHour.RemainingPercent ?? 0,
             fiveHour.RemainingPercent is not null,
-            resetCreditsText);
+            resetCreditsText)
+        {
+            WeeklyResetTimeText = FormatFiveHourReset(weekly.ResetsAt, timeZone),
+            IsWeeklyResetKnown = weekly.ResetsAt is not null,
+        };
     }
 
     private static string FormatPercent(int? remainingPercent) =>
