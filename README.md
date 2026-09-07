@@ -16,6 +16,7 @@ Windows 11 x64 原生 WPF 组件，在 Codex Desktop 窗口下方显示 1 周与
 - 可见性偏好与全屏展开策略保存在 `%LOCALAPPDATA%\CodexUsageCompanion\settings.json`；不保存截图、定位缓存、账户或额度数据。
 - 文字使用 Codex Windows 字体栈：`Segoe UI, Microsoft YaHei UI`，统一 14 px。
 - 同时显示接近每周周期的额度窗口与 5 小时额度窗口，并通过共享胶囊进度条保持两者可比较。
+- 鼠标停留在每周重置日期上 0.5 秒后显示具体时刻，移开 2 秒后恢复日期，切换时保持布局稳定。
 - 不读取 `~/.codex/auth.json`，不保存令牌、邮箱或 app-server 响应。
 
 ## 首次认证

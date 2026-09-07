@@ -42,7 +42,7 @@ public partial class UsageWindow : Window
         PlanText.Text = snapshot.PlanLabel is null ? string.Empty : $"· {snapshot.PlanLabel}";
         StatusText.Text = display.StatusText;
         WeeklyPercentText.Text = display.WeeklyPercentText;
-        WeeklyResetText.Text = display.WeeklyResetText;
+        WeeklyResetPresenter.ApplyDisplay(display);
         FiveHourPercentText.Text = display.FiveHourPercentText;
         FiveHourResetText.Text = display.FiveHourResetText;
         ResetCreditsText.Text = display.ResetCreditsText;
@@ -75,6 +75,7 @@ public partial class UsageWindow : Window
         _ = PositionNative(placement, codexWindow, showWindow: true);
         ApplyRoundedRegion(placement, placement.Height);
         _ = ShowWindow(_windowHandle, SwShownoactivate);
+        WeeklyResetPresenter.SetInteractionEnabled(true);
     }
 
     public void ShowForAnimation(
@@ -82,6 +83,7 @@ public partial class UsageWindow : Window
         int visibleHeight,
         nint codexWindow)
     {
+        WeeklyResetPresenter.SetInteractionEnabled(false);
         if (!IsVisible)
         {
             Show();
@@ -92,6 +94,12 @@ public partial class UsageWindow : Window
         _ = PositionNative(placement, codexWindow, showWindow: true);
         ApplyRoundedRegion(placement, visibleHeight);
         _ = ShowWindow(_windowHandle, SwShownoactivate);
+    }
+
+    protected override void OnClosed(EventArgs eventArgs)
+    {
+        WeeklyResetPresenter.Dispose();
+        base.OnClosed(eventArgs);
     }
 
     public bool TryAnimateReveal(

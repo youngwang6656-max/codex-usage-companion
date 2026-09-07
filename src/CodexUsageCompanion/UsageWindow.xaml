@@ -1,6 +1,7 @@
 <Window x:Class="CodexUsageCompanion.UsageWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:CodexUsageCompanion"
         Title="Codex Usage Companion"
         Width="800"
         Height="50"
@@ -90,10 +91,10 @@
                            Foreground="{StaticResource PrimaryTextBrush}"
                            Margin="7,0,0,0"
                            VerticalAlignment="Center" />
-                <TextBlock x:Name="WeeklyResetText"
-                           Foreground="{StaticResource SecondaryTextBrush}"
-                           Margin="7,0,0,0"
-                           VerticalAlignment="Center" />
+                <local:ResetTimeHoverText x:Name="WeeklyResetPresenter"
+                                          Foreground="{StaticResource SecondaryTextBrush}"
+                                          Margin="7,0,0,0"
+                                          VerticalAlignment="Center" />
                 <TextBlock Text="5小时"
                            FontWeight="SemiBold"
                            Foreground="{StaticResource PrimaryTextBrush}"
