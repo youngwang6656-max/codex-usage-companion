@@ -5,7 +5,7 @@
 ## 源码与发布物
 
 - 分支：`codex/feat-weekly-reset-hover-time`
-- 最终提交：`0cc4736c3794b5c771a2bdaf693ec272f532f2da`
+- 候选对应的功能源码提交：`0cc4736c3794b5c771a2bdaf693ec272f532f2da`
 - 状态机提交：`cec7047`
 - 候选文件：`artifacts/candidates/0cc4736/CodexUsageCompanion.exe`
 - 候选/安装版本：`1.0.0+0cc4736c3794b5c771a2bdaf693ec272f532f2da`
