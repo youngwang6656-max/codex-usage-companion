@@ -184,10 +184,14 @@ internal sealed class EasterEggOverlay : Window
             dc.PushTransform(new TranslateTransform(-66, -5.5));
             dc.DrawRoundedRectangle(Track, null, new Rect(.75, .75, 130.5, 9.5), 4.75, 4.75);
             // Reuse the live capsule geometry, including both quota layers and its outline.
+            // Liquid in the left half collects at the lower (central) opening as the shell tilts.
+            dc.PushTransform(new TranslateTransform(side < 0 ? Math.Max(0, 66 - geometry.WeeklyEndpointX) * frame.Open : 0, 0));
             dc.DrawGeometry(Liquid, null, UsageProgressGeometryFactory.CreateFillGeometry(geometry, geometry.WeeklyEndpointX));
-            dc.PushOpacity(.34);
-            dc.DrawGeometry(Shade, null, UsageProgressGeometryFactory.CreateFillGeometry(geometry, geometry.FiveHourEndpointX));
             dc.Pop();
+            dc.PushOpacity(.34);
+            dc.PushTransform(new TranslateTransform(side < 0 ? Math.Max(0, 66 - geometry.FiveHourEndpointX) * frame.Open : 0, 0));
+            dc.DrawGeometry(Shade, null, UsageProgressGeometryFactory.CreateFillGeometry(geometry, geometry.FiveHourEndpointX));
+            dc.Pop(); dc.Pop();
             dc.PushClip(UsageProgressGeometryFactory.CreateChromeClipGeometry(geometry));
             dc.PushOpacity(.76);
             dc.DrawGeometry(null, new Pen(Chrome, 1.5), UsageProgressGeometryFactory.CreateProgressChromeGeometry(geometry));
