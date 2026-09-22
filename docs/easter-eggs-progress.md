@@ -34,4 +34,10 @@ WPF 验证：四种缩放参数、负屏幕坐标、鼠标穿透、无激活、�
 
 最终合并已通过 299/299 测试。彩蛋复用当前胶囊几何和两层额度，普通外观、悬停功能与安装策略均保留。该任务不合并用户其他工作区、不推送 GitHub。
 
-待完成：最终安装与性能复核。
+最终安装完成：功能源码提交 6a931564b584c0d6e19930a6e956f461c04181ee；版本 1.0.0+6a931564b584c0d6e19930a6e956f461c04181ee。发布物/安装文件 SHA-256 均为 D335AB9E95B7AC876BAD1E39D38C3CF0C0AE0CAE75C575109EC3287FFE45CD59。
+
+最终运行验证：单进程 PID 38184，响应正常；60.2 秒空闲样本平均 CPU 0.009%，工作集及该样本峰值均为 18.18 MiB。软件绘制连续拖动样本 CPU 1.59%。这些是本机短时样本，不保证所有显示器组合的性能上限。
+
+计划任务 CodexUsageCompanion Enabled=True、State=Running；旧 HKCU Run 项不存在。settings.json SHA-256 仍为 C1434DE1916C9BA3119428DD0E39479C7C15105320A9F515392E24119D239D1D（expanded / deferredUntilWindowed）。最终全量测试 299/299、安装脚本行为测试及 WPF 冒烟均通过，Release 零警告零错误。
+
+回滚备份：本工作区 artifacts/backup-before-easter-eggs/CodexUsageCompanion，保留原 0cc4736 安装。功能分支 codex/companion-easter-eggs 保留；没有推送 GitHub或合并主线。此记录后续文档提交不改变上述功能源码和已安装版本。
