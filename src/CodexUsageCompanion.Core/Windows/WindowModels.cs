@@ -31,7 +31,20 @@ public sealed record CodexWindowState(
     bool IsMinimized,
     string ExecutablePath,
     bool IsMaximized = false,
-    WindowChangeKind ChangeKind = WindowChangeKind.Poll);
+    WindowChangeKind ChangeKind = WindowChangeKind.Poll,
+    uint ProcessId = 0,
+    long ProcessStartTimeUtcTicks = 0)
+{
+    public WindowLifetimeIdentity Lifetime => new(
+        Handle,
+        ProcessId,
+        ProcessStartTimeUtcTicks);
+}
+
+public readonly record struct WindowLifetimeIdentity(
+    nint Handle,
+    uint ProcessId,
+    long ProcessStartTimeUtcTicks);
 
 public sealed record CodexWindowCandidate(
     nint Handle,
@@ -44,7 +57,8 @@ public sealed record CodexWindowCandidate(
     bool IsCloaked,
     uint ProcessId = 0,
     bool IsMaximized = false,
-    bool IsToolWindow = false);
+    bool IsToolWindow = false,
+    long ProcessStartTimeUtcTicks = 0);
 
 public enum CompanionLayoutMode
 {

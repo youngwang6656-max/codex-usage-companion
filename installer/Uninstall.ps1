@@ -3,9 +3,12 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $installDirectory = Join-Path $env:LOCALAPPDATA 'Programs\CodexUsageCompanion'
-$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$runName = 'CodexUsageCompanion'
 $shutdownEventName = 'Local\CodexUsageCompanion.Shutdown'
+
+. (Join-Path $PSScriptRoot 'CompanionStartupTask.ps1')
+
+$taskFolder = Get-CompanionStartupTaskFolder
+$null = Disable-CompanionStartupTask -TaskFolder $taskFolder
 
 $running = @(Get-Process -Name 'CodexUsageCompanion' -ErrorAction SilentlyContinue)
 if ($running.Count -gt 0) {
@@ -28,7 +31,7 @@ if ($running.Count -gt 0) {
     }
 }
 
-Remove-ItemProperty -Path $runKey -Name $runName -ErrorAction SilentlyContinue
+Uninstall-CompanionStartup -TaskFolder $taskFolder
 if (Test-Path -LiteralPath $installDirectory) {
     Remove-Item -LiteralPath $installDirectory -Recurse -Force
 }

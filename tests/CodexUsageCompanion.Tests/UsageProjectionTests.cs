@@ -8,7 +8,24 @@ public sealed class UsageProjectionTests
     private static readonly DateTimeOffset Now = new(2026, 7, 15, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void Create_UsesWeeklyWindowAndIgnoresLegacyFiveHourWindow()
+    public void Create_ProjectsWeeklyAndFiveHourWindowsIndependently()
+    {
+        RateLimitWindow[] windows =
+        [
+            new(UsedPercent: 18, ResetsAtUnixSeconds: Now.AddHours(2).ToUnixTimeSeconds(), WindowDurationMinutes: 300),
+            new(UsedPercent: 54, ResetsAtUnixSeconds: Now.AddDays(7).ToUnixTimeSeconds(), WindowDurationMinutes: 10_080),
+        ];
+
+        UsageSnapshot snapshot = UsageProjection.Create("plus", windows, availableResetCount: 1, Now);
+
+        Assert.Equal(46, snapshot.WeeklyLimit.RemainingPercent);
+        Assert.Equal(Now.AddDays(7), snapshot.WeeklyLimit.ResetsAt);
+        Assert.Equal(82, snapshot.FiveHourLimit.RemainingPercent);
+        Assert.Equal(Now.AddHours(2), snapshot.FiveHourLimit.ResetsAt);
+    }
+
+    [Fact]
+    public void Create_KeepsWeeklyCompatibilityFieldsWhileProjectingFiveHourWindow()
     {
         RateLimitWindow[] windows =
         [
@@ -20,6 +37,7 @@ public sealed class UsageProjectionTests
 
         Assert.Equal(46, snapshot.RemainingPercent);
         Assert.Equal(Now.AddDays(7), snapshot.ResetsAt);
+        Assert.Equal(10, snapshot.FiveHourLimit.RemainingPercent);
         Assert.Equal("Plus", snapshot.PlanLabel);
     }
 

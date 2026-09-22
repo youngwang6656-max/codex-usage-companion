@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using CodexUsageCompanion.Usage;
 
 namespace CodexUsageCompanion.EasterEggs;
 
@@ -45,11 +46,11 @@ internal sealed class EasterEggOverlay : Window
         _visual.SetSpring(_bounds.TopLeft, anchor, position, scale);
     }
 
-    public void DrawCapsule(Vector2 center, double scale, CapsuleFrame frame, double elapsed)
+    public void DrawCapsule(Vector2 center, double scale, CapsuleFrame frame, double elapsed, CapsuleFrame? secondary = null)
     {
-        Position(new Rect(Math.Floor(center.X - 58 * scale), Math.Floor(center.Y - 34 * scale),
-            Math.Ceiling(116 * scale), Math.Ceiling(206 * scale)));
-        _visual.SetCapsule(_bounds.TopLeft, center, scale, frame, elapsed);
+        Position(new Rect(Math.Floor(center.X - 76 * scale), Math.Floor(center.Y - 42 * scale),
+            Math.Ceiling(152 * scale), Math.Ceiling(214 * scale)));
+        _visual.SetCapsule(_bounds.TopLeft, center, scale, frame, elapsed, secondary);
     }
 
     private void Position(Rect bounds)
@@ -78,8 +79,10 @@ internal sealed class EasterEggOverlay : Window
 
     private sealed class EffectVisual : FrameworkElement
     {
-        private static readonly Brush Track = FrozenBrush(0x34, 0x34, 0x39);
+        private static readonly Brush Track = FrozenBrush(0x29, 0x29, 0x2E);
         private static readonly Brush Liquid = FrozenBrush(0xB8, 0xB8, 0xBE);
+        private static readonly Brush Shade = FrozenBrush(0x8D, 0x8D, 0x94);
+        private static readonly Brush Chrome = FrozenBrush(0xF1, 0xF1, 0xF4);
         private static readonly Brush Rubber = FrozenBrush(0x89, 0x89, 0x90);
         private static readonly Brush Green = FrozenBrush(0x70, 0xD8, 0x9A);
         private Point _origin;
@@ -89,6 +92,7 @@ internal sealed class EasterEggOverlay : Window
         private CapsuleFrame? _capsule;
         private double _elapsed;
         private double _initialFill;
+        private CapsuleFrame _secondary;
 
         public void SetSpring(Point origin, Vector2 anchor, Vector2 position, double scale)
         {
@@ -100,14 +104,15 @@ internal sealed class EasterEggOverlay : Window
             InvalidateVisual();
         }
 
-        public void SetCapsule(Point origin, Vector2 center, double scale, CapsuleFrame frame, double elapsed)
+        public void SetCapsule(Point origin, Vector2 center, double scale, CapsuleFrame frame, double elapsed, CapsuleFrame? secondary)
         {
             _origin = origin;
             _anchor = center;
             _scale = scale;
             _capsule = frame;
+            _secondary = secondary ?? new CapsuleFrame(frame.Open, 0, 0, frame.Completed);
             _elapsed = elapsed;
-            _initialFill = Math.Max(_initialFill, Math.Max(frame.Fill, frame.Liquid));
+            _initialFill = Math.Max(_initialFill, Math.Max(Math.Max(frame.Fill, frame.Liquid), Math.Max(_secondary.Fill, _secondary.Liquid)));
             InvalidateVisual();
         }
 
@@ -136,8 +141,10 @@ internal sealed class EasterEggOverlay : Window
         private void DrawCapsule(DrawingContext dc, CapsuleFrame frame)
         {
             double gap = 3 * frame.Open;
-            DrawHalf(dc, -1, gap, frame);
-            DrawHalf(dc, 1, gap, frame);
+            UsageProgressGeometry geometry = UsageProgressGeometry.Create(
+                (int)Math.Round(frame.Fill * 100), (int)Math.Round(_secondary.Fill * 100));
+            DrawHalf(dc, -1, gap, frame, geometry);
+            DrawHalf(dc, 1, gap, frame, geometry);
             int count = (int)Math.Ceiling(16 * _initialFill);
             for (int i = 0; i < count; i++)
             {
@@ -151,14 +158,15 @@ internal sealed class EasterEggOverlay : Window
                 dc.DrawEllipse(Liquid, null, new Point(x, y + 3), radius, radius * (1.1 + age));
                 dc.Pop();
             }
-            if (frame.Liquid > 0)
+            double liquidAmount = Math.Max(frame.Liquid, _secondary.Liquid);
+            if (liquidAmount > 0)
             {
                 double length = Math.Min(32, (_elapsed - .25) * 130);
                 dc.PushOpacity(.8);
                 var stream = new StreamGeometry();
                 using (StreamGeometryContext c = stream.Open())
                 {
-                    double width = 1.6 * Math.Sqrt(frame.Liquid);
+                    double width = 1.6 * Math.Sqrt(liquidAmount);
                     c.BeginFigure(new Point(-width, 0), true, true);
                     c.BezierTo(new Point(-width, length * .4), new Point(-.3, length), new Point(0, length), true, false);
                     c.BezierTo(new Point(.3, length), new Point(width, length * .4), new Point(width, 0), true, false);
@@ -168,21 +176,23 @@ internal sealed class EasterEggOverlay : Window
             }
         }
 
-        private static void DrawHalf(DrawingContext dc, int side, double gap, CapsuleFrame frame)
+        private static void DrawHalf(DrawingContext dc, int side, double gap, CapsuleFrame frame, UsageProgressGeometry geometry)
         {
             dc.PushTransform(new TranslateTransform(side * gap, 0));
             dc.PushTransform(new RotateTransform(-side * 28 * frame.Open));
-            var track = new Pen(Track, 5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-            dc.DrawLine(track, new Point(0, 0), new Point(side * 47.5, 0));
-            double filled = side < 0 ? Math.Min(50, frame.Fill * 100) : Math.Max(0, frame.Fill * 100 - 50);
-            if (filled > 0)
-            {
-                dc.PushClip(new RectangleGeometry(new Rect(-50, -2.5, 100, 5)));
-                double start = side < 0 ? -50 + (50 - filled) * frame.Open : 0;
-                dc.DrawRoundedRectangle(Liquid, null, new Rect(start, -2.5, filled, 5), 2.5, 2.5);
-                dc.Pop();
-            }
+            dc.PushClip(new RectangleGeometry(new Rect(side < 0 ? -66 : 0, -5.5, 66, 11)));
+            dc.PushTransform(new TranslateTransform(-66, -5.5));
+            dc.DrawRoundedRectangle(Track, null, new Rect(.75, .75, 130.5, 9.5), 4.75, 4.75);
+            // Reuse the live capsule geometry, including both quota layers and its outline.
+            dc.DrawGeometry(Liquid, null, UsageProgressGeometryFactory.CreateFillGeometry(geometry, geometry.WeeklyEndpointX));
+            dc.PushOpacity(.34);
+            dc.DrawGeometry(Shade, null, UsageProgressGeometryFactory.CreateFillGeometry(geometry, geometry.FiveHourEndpointX));
+            dc.Pop();
+            dc.PushClip(UsageProgressGeometryFactory.CreateChromeClipGeometry(geometry));
+            dc.PushOpacity(.76);
+            dc.DrawGeometry(null, new Pen(Chrome, 1.5), UsageProgressGeometryFactory.CreateProgressChromeGeometry(geometry));
             dc.Pop(); dc.Pop();
+            dc.Pop(); dc.Pop(); dc.Pop(); dc.Pop();
         }
 
         private static Brush FrozenBrush(byte r, byte g, byte b)

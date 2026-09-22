@@ -20,7 +20,8 @@ public sealed class CompanionHost : IAsyncDisposable
     private readonly ICompanionRevealAnimator _revealAnimator;
     private readonly ICompanionRevealAnimator _anchorCalibrationAnimator =
         new CompanionRevealAnimator();
-    private readonly LatestValueDispatchQueue<CodexWindowState?> _windowStateQueue = new();
+    private readonly LatestValueDispatchQueue<QueuedWindowState> _windowStateQueue = new();
+    private readonly WindowStateDispatchBarrier _windowStateDispatchBarrier = new();
     private readonly SemaphoreSlim _dataLock = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Timer _authenticationRetryTimer;
@@ -50,6 +51,8 @@ public sealed class CompanionHost : IAsyncDisposable
     private int _anchorCalibrationGeneration;
     private PixelRect _lastToggleBounds;
     private nint _capturedAnchorHandle;
+    private long _windowStateSequence;
+    private AppliedWindowPlanningState? _appliedWindowPlanningState;
 
     private CompanionHost(
         ICodexWindowTracker windowTracker,
@@ -72,7 +75,8 @@ public sealed class CompanionHost : IAsyncDisposable
 
     public static CompanionHost CreateDefault()
     {
-        var source = new Win32WindowSnapshotSource();
+        var source = new Win32WindowSnapshotSource(
+            new WpfWindowEventHookDispatcher(Application.Current.Dispatcher));
         return new CompanionHost(
             new CodexWindowTracker(source),
             new ManagedWindowPlacementCoordinator(new Win32ManagedWindowNative()),
@@ -172,6 +176,9 @@ public sealed class CompanionHost : IAsyncDisposable
             return;
         }
 
+        long sequence = Interlocked.Increment(ref _windowStateSequence);
+        AppliedWindowPlanningState? applied = Volatile.Read(
+            ref _appliedWindowPlanningState);
         if (state?.ChangeKind == WindowChangeKind.MoveSizeStarted)
         {
             Volatile.Write(ref _moveSizeActive, 1);
@@ -183,35 +190,52 @@ public sealed class CompanionHost : IAsyncDisposable
             Volatile.Write(ref _moveSizeActive, 0);
         }
 
-        if (state is
-            {
-                IsVisible: true,
-                IsMinimized: false,
-            }
-            && state.ChangeKind is WindowChangeKind.Location or WindowChangeKind.MoveSizeEnded
-            && Volatile.Read(ref _fastFollowEnabled) != 0)
+        CompanionLayoutMode currentLayout = state is null
+            ? CompanionLayoutMode.BottomAttached
+            : GetFollowLayoutMode(state);
+        bool dispatcherCaughtUp = _windowStateDispatchBarrier.IsCaughtUp;
+        bool nativeMoveEligible = state is not null
+            && applied is not null
+            && WindowStateDispatchPlanner.Plan(
+                applied.State,
+                state,
+                _visibility.State,
+                nativeMoveSucceeded: true,
+                applied.Layout,
+                currentLayout,
+                dispatcherCaughtUp) == WindowStateDispatchDecision.NativeOnly
+            && Volatile.Read(ref _fastFollowEnabled) != 0;
+        bool nativeMoveSucceeded = nativeMoveEligible && TryFastReposition(state!);
+
+        if (state is not null
+            && WindowStateDispatchPlanner.Plan(
+                applied?.State,
+                state,
+                _visibility.State,
+                nativeMoveSucceeded,
+                applied?.Layout ?? CompanionLayoutMode.BottomAttached,
+                currentLayout,
+                dispatcherCaughtUp) == WindowStateDispatchDecision.NativeOnly)
         {
-            if (_visibility.State == CompanionVisibilityState.Collapsed)
+            if (currentLayout == CompanionLayoutMode.BottomAttached
+                && !state.IsMaximized)
             {
-                ComposerAnchor anchor = _anchorLocator.Locate(state, allowCapture: false);
-                _toggleWindow?.TryFastReposition(anchor.ButtonBounds);
+                _placementCoordinator.RecordNormalBounds(
+                    state.Handle,
+                    state.Bounds,
+                    state.Dpi);
             }
-            else if (_visibility.State is CompanionVisibilityState.Expanding
-                     or CompanionVisibilityState.Collapsing)
-            {
-                _ = ApplyRevealFrame(_revealAnimator.Progress, state);
-            }
-            else
-            {
-                _window?.TryFastReposition(
-                    CompanionLayoutPlanner.ForNormalWindow(state).Companion,
-                    state.Handle);
-            }
+
+            Volatile.Write(
+                ref _appliedWindowPlanningState,
+                new AppliedWindowPlanningState(state, currentLayout));
+            return;
         }
 
+        _windowStateDispatchBarrier.Require(sequence);
         bool coalesce = state is not null
             && state.ChangeKind is WindowChangeKind.Location or WindowChangeKind.Poll;
-        if (_windowStateQueue.Offer(state, coalesce))
+        if (_windowStateQueue.Offer(new QueuedWindowState(state, sequence), coalesce))
         {
             _ = Application.Current.Dispatcher.InvokeAsync(
                 DrainWindowStateQueue,
@@ -223,9 +247,15 @@ public sealed class CompanionHost : IAsyncDisposable
     {
         try
         {
-            while (_windowStateQueue.TryTake(out CodexWindowState? state))
+            while (_windowStateQueue.TryTake(out QueuedWindowState? queued))
             {
-                await ApplyWindowStateAsync(state);
+                if (queued is null)
+                {
+                    continue;
+                }
+
+                await ApplyWindowStateAsync(queued.State);
+                _windowStateDispatchBarrier.Complete(queued.Sequence);
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
@@ -240,16 +270,27 @@ public sealed class CompanionHost : IAsyncDisposable
             return;
         }
 
+        await ApplyWindowStateCoreAsync(state);
+        PublishAppliedWindowPlanningState();
+    }
+
+    private async Task ApplyWindowStateCoreAsync(CodexWindowState? state)
+    {
+
         CodexWindowState? previous = _lastWindowState;
-        if (previous is not null && (state is null || previous.Handle != state.Handle))
+        if (previous is not null && (state is null || previous.Lifetime != state.Lifetime))
         {
             _window?.CancelEasterEggs();
             CancelIntegrationAttempt();
             _revealAnimator.Cancel();
             Interlocked.Increment(ref _visibilityGeneration);
-            await _placementCoordinator.RestoreIfOwnedAsync(
-                previous.Handle,
-                _lifetime.Token);
+            if (state is null || previous.Handle != state.Handle)
+            {
+                await _placementCoordinator.RestoreIfOwnedAsync(
+                    previous.Handle,
+                    _lifetime.Token);
+            }
+
             _placementCoordinator.Forget(previous.Handle);
             _anchorLocator.Forget(previous.Handle);
             _capturedAnchorHandle = 0;
@@ -297,6 +338,11 @@ public sealed class CompanionHost : IAsyncDisposable
                     IsMaximized = !restore.Succeeded && state.IsMaximized,
                 }
                 : state;
+            positionedState = WindowStateDispatchPlanner.ResolveMoveSizeStarted(
+                positionedState,
+                _windowTracker.Current,
+                managedRestoreSuppliedBounds: restore.Attempts > 0);
+            _lastWindowState = positionedState;
             Volatile.Write(ref _fastFollowEnabled, 1);
             ShowStableVisibility(positionedState, isFullscreen: false);
             return;
@@ -344,6 +390,7 @@ public sealed class CompanionHost : IAsyncDisposable
                 Bounds = restore.ActualBounds,
                 IsMaximized = !restore.Succeeded && state.IsMaximized,
             };
+            _lastWindowState = restoredState;
             Volatile.Write(ref _fastFollowEnabled, 1);
             ShowStableVisibility(restoredState, isFullscreen: false);
             return;
@@ -400,7 +447,7 @@ public sealed class CompanionHost : IAsyncDisposable
 
                 CodexWindowState? current = _windowTracker.Current;
                 if (current is null
-                    || current.Handle != state.Handle
+                    || current.Lifetime != state.Lifetime
                     || current.IsMinimized
                     || !current.IsVisible
                     || current.ChangeKind == WindowChangeKind.MoveSizeStarted)
@@ -414,10 +461,12 @@ public sealed class CompanionHost : IAsyncDisposable
                 if (result.Mode is CompanionLayoutMode.NativeIntegratedFullscreen
                     or CompanionLayoutMode.ManagedIntegratedFullscreen)
                 {
+                    _lastWindowState = current;
                     ShowIntegrated(current, workArea, result.Mode);
                 }
                 else
                 {
+                    _lastWindowState = current;
                     ShowFullscreenOverlay(current, workArea);
                 }
             }
@@ -459,6 +508,56 @@ public sealed class CompanionHost : IAsyncDisposable
 
         _ = EnsureUsageForVisibleWindowAsync(
             refreshExisting: wasHidden || state.ChangeKind == WindowChangeKind.Foreground);
+    }
+
+    private bool TryFastReposition(CodexWindowState state)
+    {
+        if (_visibility.State == CompanionVisibilityState.Collapsed)
+        {
+            ComposerAnchor anchor = _anchorLocator.Locate(state, allowCapture: false);
+            return _toggleWindow?.TryFastReposition(anchor.ButtonBounds) == true;
+        }
+
+        if (_visibility.State is CompanionVisibilityState.Expanding
+            or CompanionVisibilityState.Collapsing)
+        {
+            return ApplyRevealFrame(_revealAnimator.Progress, state);
+        }
+
+        return _window?.TryFastReposition(
+            CompanionLayoutPlanner.ForNormalWindow(state).Companion,
+            state.Handle) == true;
+    }
+
+    private CompanionLayoutMode GetFollowLayoutMode(CodexWindowState state)
+    {
+        if (_placementCoordinator.TryGetOwned(
+                state.Handle,
+                out CompanionLayoutMode ownedMode,
+                out PixelRect ownedTarget)
+            && IsWithinOnePixel(state.Bounds, ownedTarget))
+        {
+            return ownedMode;
+        }
+
+        PixelRect workArea = _windowTracker.GetWorkArea(state.Handle);
+        return state.IsMaximized || FillsWorkArea(state.Bounds, workArea)
+            ? CompanionLayoutMode.FullscreenOverlay
+            : CompanionLayoutMode.BottomAttached;
+    }
+
+    private void PublishAppliedWindowPlanningState()
+    {
+        CodexWindowState? state = _lastWindowState;
+        if (state is null)
+        {
+            Volatile.Write(ref _appliedWindowPlanningState, null);
+            return;
+        }
+
+        Volatile.Write(
+            ref _appliedWindowPlanningState,
+            new AppliedWindowPlanningState(state, GetFollowLayoutMode(state)));
     }
 
     private void ShowIntegrated(
@@ -606,15 +705,26 @@ public sealed class CompanionHost : IAsyncDisposable
 
     private async Task ToggleVisibilityAsync()
     {
-        if (_disposed
-            || _lastWindowState is not
-            {
-                IsVisible: true,
-                IsMinimized: false,
-            } state)
+        if (_disposed)
         {
             return;
         }
+
+        CodexWindowState? appliedState = _lastWindowState;
+        CodexWindowState? latest = _windowTracker.Current;
+        if (latest is null
+            || (appliedState is not null && appliedState.Lifetime != latest.Lifetime)
+            || latest is not
+            {
+                IsVisible: true,
+                IsMinimized: false,
+            })
+        {
+            return;
+        }
+
+        CodexWindowState state = latest;
+        _lastWindowState = state;
 
         PixelRect workArea = _windowTracker.GetWorkArea(state.Handle);
         bool hasReservedSlot = _placementCoordinator.TryGetOwned(
@@ -686,7 +796,7 @@ public sealed class CompanionHost : IAsyncDisposable
                     IsVisible: true,
                     IsMinimized: false,
                 }
-                    && current.Handle == state.Handle
+                    && current.Lifetime == state.Lifetime
                     && ApplyRevealFrame(progress, current);
             },
             _lifetime.Token);
@@ -694,7 +804,7 @@ public sealed class CompanionHost : IAsyncDisposable
         if (!result.Completed
             || generation != Volatile.Read(ref _visibilityGeneration)
             || _lastWindowState is not { } finalState
-            || finalState.Handle != state.Handle)
+            || finalState.Lifetime != state.Lifetime)
         {
             return;
         }
@@ -752,7 +862,7 @@ public sealed class CompanionHost : IAsyncDisposable
                         {
                             CodexWindowState? observed = _lastWindowState;
                             if (observed is null
-                                || observed.Handle != state.Handle
+                                || observed.Lifetime != state.Lifetime
                                 || observed.Dpi != state.Dpi
                                 || observed.ChangeKind == WindowChangeKind.MoveSizeStarted
                                 || _windowTracker.GetWorkArea(state.Handle) != workArea)
@@ -804,7 +914,7 @@ public sealed class CompanionHost : IAsyncDisposable
 
         if (generation != Volatile.Read(ref _visibilityGeneration)
             || _lastWindowState is not { } current
-            || current.Handle != state.Handle)
+            || current.Lifetime != state.Lifetime)
         {
             return;
         }
@@ -1214,7 +1324,7 @@ public sealed class CompanionHost : IAsyncDisposable
                     UpdatedAt = DateTimeOffset.Now,
                 });
                 await DisposeUsageClientCoreAsync().ConfigureAwait(false);
-                if (_lastWindowState is { IsVisible: true, IsMinimized: false })
+                if (_windowTracker.Current is { IsVisible: true, IsMinimized: false })
                 {
                     await CreateAndStartUsageClientCoreAsync().ConfigureAwait(false);
                 }
@@ -1242,4 +1352,21 @@ public sealed class CompanionHost : IAsyncDisposable
         && Math.Abs(left.Bottom - right.Bottom) <= 1;
 
     private static string? FindCodexCli() => CodexExecutableLocator.Find();
+
+    private sealed record QueuedWindowState(
+        CodexWindowState? State,
+        long Sequence);
+
+    private sealed record AppliedWindowPlanningState(
+        CodexWindowState State,
+        CompanionLayoutMode Layout);
+
+    private sealed class WpfWindowEventHookDispatcher(Dispatcher dispatcher)
+        : IWindowEventHookDispatcher
+    {
+        public bool CheckAccess => dispatcher.CheckAccess();
+
+        public void Invoke(Action action) =>
+            dispatcher.Invoke(action, DispatcherPriority.Send);
+    }
 }

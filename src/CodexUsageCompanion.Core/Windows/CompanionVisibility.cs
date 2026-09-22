@@ -31,6 +31,8 @@ public readonly record struct CompanionVisibilityDecision(
 
 public sealed class CompanionVisibilityStateMachine
 {
+    private int _state;
+
     public CompanionVisibilityStateMachine(CompanionVisibilityPreference preference)
     {
         Preference = preference;
@@ -39,7 +41,11 @@ public sealed class CompanionVisibilityStateMachine
             : CompanionVisibilityState.Collapsed;
     }
 
-    public CompanionVisibilityState State { get; private set; }
+    public CompanionVisibilityState State
+    {
+        get => (CompanionVisibilityState)Volatile.Read(ref _state);
+        private set => Volatile.Write(ref _state, (int)value);
+    }
 
     public CompanionVisibilityPreference Preference { get; private set; }
 

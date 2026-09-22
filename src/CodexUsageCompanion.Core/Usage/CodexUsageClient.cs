@@ -158,6 +158,9 @@ public sealed class CodexUsageClient : ICodexUsageClient
                     PlanLabel = projected.PlanLabel ?? current.PlanLabel,
                     RemainingPercent = projected.RemainingPercent ?? current.RemainingPercent,
                     ResetsAt = projected.ResetsAt ?? current.ResetsAt,
+                    FiveHourLimit = MergeLimit(
+                        current.FiveHourLimit,
+                        projected.FiveHourLimit),
                     AvailableResetCount = projected.AvailableResetCount
                         ?? current.AvailableResetCount,
                 };
@@ -200,6 +203,13 @@ public sealed class CodexUsageClient : ICodexUsageClient
         CurrentSnapshot = snapshot;
         SnapshotChanged?.Invoke(this, snapshot);
     }
+
+    private static UsageLimitSnapshot MergeLimit(
+        UsageLimitSnapshot current,
+        UsageLimitSnapshot update) =>
+        new(
+            update.RemainingPercent ?? current.RemainingPercent,
+            update.ResetsAt ?? current.ResetsAt);
 
     private static UsageSnapshot EmptySnapshot(SyncState state, DateTimeOffset now) =>
         new(null, null, null, null, state, now);

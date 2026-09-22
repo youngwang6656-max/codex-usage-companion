@@ -87,7 +87,7 @@ internal static class Program
             Wait(250);
             var dot = (FrameworkElement)owner.FindName("SyncDot");
             var dotTarget = (FrameworkElement)owner.FindName("SyncHitTarget");
-            var capsule = (FrameworkElement)owner.FindName("CapsuleVisual");
+            var capsule = (FrameworkElement)owner.FindName("UsageProgressBar");
             Point target = dotTarget.PointToScreen(new Point(dotTarget.ActualWidth / 2, dotTarget.ActualHeight / 2));
             MoveTo(target, owner.Handle);
             Button(true);
@@ -130,7 +130,8 @@ internal static class Program
             Save(Application.Current.Windows.OfType<EasterEggOverlay>().Single(), Path.Combine(output, "real-liquid.png"));
             Wait(3900);
             Check(capsule.Opacity == 1, "Capsule restored after animation");
-            Check(((FrameworkElement)owner.FindName("ProgressFill")).Width == 81, "Latest quota preserved");
+            Check(Math.Abs(((System.Windows.Shapes.Path)owner.FindName("WeeklyProgressFill")).Data.Bounds.Right - 106.455) < .01,
+                "Latest quota preserved");
             Check(GetForegroundWindow() == foreground, "Clicks must not steal focus");
 
             target = dotTarget.PointToScreen(new Point(dotTarget.ActualWidth / 2, dotTarget.ActualHeight / 2));

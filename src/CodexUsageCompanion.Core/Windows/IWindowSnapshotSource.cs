@@ -8,7 +8,10 @@ public interface IWindowSnapshotSource : IDisposable
 
     IReadOnlyList<CodexWindowCandidate> GetCandidates();
 
-    bool TryGetCandidate(nint handle, out CodexWindowCandidate candidate);
+    bool TryGetCandidate(
+        nint handle,
+        out CodexWindowCandidate candidate,
+        bool refreshProcessGeneration = false);
 
     nint GetForegroundWindow();
 

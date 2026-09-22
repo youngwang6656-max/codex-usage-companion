@@ -17,6 +17,7 @@ public static class UsageFreshness
         {
             RemainingPercent = null,
             ResetsAt = null,
+            FiveHourLimit = UsageLimitSnapshot.Unknown,
             AvailableResetCount = null,
             State = SyncState.Offline,
         };

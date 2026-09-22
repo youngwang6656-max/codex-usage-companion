@@ -27,7 +27,7 @@ public partial class UsageWindow : Window
     public UsageWindow()
     {
         InitializeComponent();
-        _easterEggs = new EasterEggCoordinator(this, SyncHitTarget, SyncDot, CapsuleHitTarget, CapsuleVisual);
+        _easterEggs = new EasterEggCoordinator(this, SyncHitTarget, SyncDot, CapsuleHitTarget, UsageProgressBar);
         SourceInitialized += OnSourceInitialized;
         IsVisibleChanged += (_, _) => { if (!IsVisible) _easterEggs.Cancel(); };
         Closed += (_, _) => _easterEggs.Dispose();
@@ -46,15 +46,28 @@ public partial class UsageWindow : Window
 
         PlanText.Text = snapshot.PlanLabel is null ? string.Empty : $"· {snapshot.PlanLabel}";
         StatusText.Text = display.StatusText;
-        LimitText.Text = display.LimitLabel;
-        RemainingText.Text = display.RemainingText;
-        ResetTimeText.Text = display.ResetTimeText;
+        WeeklyPercentText.Text = display.WeeklyPercentText;
+        WeeklyResetPresenter.ApplyDisplay(display);
+        FiveHourPercentText.Text = display.FiveHourPercentText;
+        FiveHourResetText.Text = display.FiveHourResetText;
         ResetCreditsText.Text = display.ResetCreditsText;
         SyncDot.Fill = (Brush)FindResource(display.IsSynced ? "SyncedBrush" : "InactiveBrush");
-        ProgressFill.Width = display.IsProgressKnown
-            ? Math.Clamp(display.ProgressValue, 0, 100)
-            : 0;
-        _easterEggs.UpdateData(display.IsSynced, display.IsProgressKnown, display.ProgressValue / 100);
+
+        UsageProgressGeometry geometry = UsageProgressGeometry.Create(
+            display.IsWeeklyProgressKnown ? (int)display.WeeklyProgressValue : null,
+            display.IsFiveHourProgressKnown ? (int)display.FiveHourProgressValue : null);
+        WeeklyProgressFill.Data = UsageProgressGeometryFactory.CreateFillGeometry(
+            geometry,
+            geometry.WeeklyEndpointX);
+        FiveHourProgressShade.Data = UsageProgressGeometryFactory.CreateFillGeometry(
+            geometry,
+            geometry.FiveHourEndpointX);
+        UsageProgressChrome.Data = UsageProgressGeometryFactory.CreateProgressChromeGeometry(geometry);
+        UsageProgressChrome.Clip = UsageProgressGeometryFactory.CreateChromeClipGeometry(geometry);
+        _easterEggs.UpdateData(display.IsSynced,
+            display.IsWeeklyProgressKnown || display.IsFiveHourProgressKnown,
+            display.IsWeeklyProgressKnown ? display.WeeklyProgressValue / 100 : 0,
+            display.IsFiveHourProgressKnown ? display.FiveHourProgressValue / 100 : 0);
     }
 
     public void CancelEasterEggs() => _easterEggs.Cancel();
@@ -73,6 +86,7 @@ public partial class UsageWindow : Window
         _ = PositionNative(placement, codexWindow, showWindow: true);
         ApplyRoundedRegion(placement, placement.Height);
         _ = ShowWindow(_windowHandle, SwShownoactivate);
+        WeeklyResetPresenter.SetInteractionEnabled(true);
     }
 
     public void ShowForAnimation(
@@ -80,6 +94,7 @@ public partial class UsageWindow : Window
         int visibleHeight,
         nint codexWindow)
     {
+        WeeklyResetPresenter.SetInteractionEnabled(false);
         if (!IsVisible)
         {
             Show();
@@ -90,6 +105,12 @@ public partial class UsageWindow : Window
         _ = PositionNative(placement, codexWindow, showWindow: true);
         ApplyRoundedRegion(placement, visibleHeight);
         _ = ShowWindow(_windowHandle, SwShownoactivate);
+    }
+
+    protected override void OnClosed(EventArgs eventArgs)
+    {
+        WeeklyResetPresenter.Dispose();
+        base.OnClosed(eventArgs);
     }
 
     public bool TryAnimateReveal(

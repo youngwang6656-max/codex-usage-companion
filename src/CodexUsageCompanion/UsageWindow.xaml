@@ -1,6 +1,7 @@
 <Window x:Class="CodexUsageCompanion.UsageWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:CodexUsageCompanion"
         Title="Codex Usage Companion"
         Width="800"
         Height="50"
@@ -80,32 +81,61 @@
                 <TextBlock x:Name="StatusText"
                            Foreground="{StaticResource SecondaryTextBrush}"
                            VerticalAlignment="Center" />
-                <TextBlock x:Name="LimitText"
-                           Text="每周使用限制"
-                           Foreground="{StaticResource SecondaryTextBrush}"
+                <TextBlock Text="1周"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource PrimaryTextBrush}"
                            Margin="22,0,0,0"
                            VerticalAlignment="Center" />
-                <TextBlock x:Name="RemainingText"
+                <TextBlock x:Name="WeeklyPercentText"
                            Foreground="{StaticResource PrimaryTextBrush}"
-                           Margin="16,0,0,0"
+                           Margin="7,0,0,0"
                            VerticalAlignment="Center" />
-                <Grid x:Name="CapsuleHitTarget" Width="100"
-                      Height="24" Background="Transparent"
-                      Margin="10,1,0,0"
-                      VerticalAlignment="Center">
-                    <Grid x:Name="CapsuleVisual" Height="5" ClipToBounds="True">
-                        <Border Background="{StaticResource TrackBrush}" CornerRadius="3" />
-                        <Border x:Name="ProgressFill"
-                            Width="0"
-                            Background="{StaticResource ProgressBrush}"
-                            CornerRadius="3"
-                            HorizontalAlignment="Left" />
-                    </Grid>
-                </Grid>
-                <TextBlock x:Name="ResetTimeText"
+                <local:ResetTimeHoverText x:Name="WeeklyResetPresenter"
+                                          Foreground="{StaticResource SecondaryTextBrush}"
+                                          Margin="7,0,0,0"
+                                          VerticalAlignment="Center" />
+                <TextBlock Text="5小时"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource PrimaryTextBrush}"
+                           Margin="17,0,0,0"
+                           VerticalAlignment="Center" />
+                <TextBlock x:Name="FiveHourPercentText"
+                           Foreground="{StaticResource PrimaryTextBrush}"
+                           Margin="7,0,0,0"
+                           VerticalAlignment="Center" />
+                <TextBlock x:Name="FiveHourResetText"
                            Foreground="{StaticResource SecondaryTextBrush}"
-                           Margin="24,0,0,0"
+                           Margin="7,0,0,0"
                            VerticalAlignment="Center" />
+                <Grid x:Name="CapsuleHitTarget" Width="132" Height="24" Background="Transparent"
+                      Margin="12,0,0,0" VerticalAlignment="Center">
+                <Grid x:Name="UsageProgressBar"
+                      Width="132"
+                      Height="11"
+                      VerticalAlignment="Center"
+                      SnapsToDevicePixels="True"
+                      ClipToBounds="True"
+                      IsHitTestVisible="False">
+                    <Path Fill="#29292E">
+                        <Path.Data>
+                            <RectangleGeometry Rect="0.75,0.75,130.5,9.5"
+                                               RadiusX="4.75"
+                                               RadiusY="4.75" />
+                        </Path.Data>
+                    </Path>
+                    <Path x:Name="WeeklyProgressFill"
+                          Fill="{StaticResource ProgressBrush}" />
+                    <Path x:Name="FiveHourProgressShade"
+                          Fill="#8D8D94"
+                          Opacity="0.34" />
+                    <Path x:Name="UsageProgressChrome"
+                          Stroke="#F1F1F4"
+                          Opacity="0.76"
+                          StrokeThickness="1.5"
+                          StrokeStartLineCap="Flat"
+                          StrokeEndLineCap="Flat" />
+                </Grid>
+                </Grid>
                 <TextBlock x:Name="ResetCreditsText"
                            Foreground="{StaticResource SecondaryTextBrush}"
                            Margin="22,0,0,0"

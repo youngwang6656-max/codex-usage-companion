@@ -22,6 +22,7 @@ internal sealed class EasterEggCoordinator : IDisposable
     private EasterEggOverlay? _overlay;
     private SpringMotion? _spring;
     private CapsuleAnimation? _capsule;
+    private CapsuleAnimation? _secondaryCapsule;
     private bool _synced;
     private bool _known;
     private bool _dragging;
@@ -30,6 +31,7 @@ internal sealed class EasterEggCoordinator : IDisposable
     private bool _applyingFrame;
     private bool _disposed;
     private double _fill;
+    private double _secondaryFill;
     private double _scale = 1;
     private double _lastFrame;
     private double _nextFrame;
@@ -63,11 +65,12 @@ internal sealed class EasterEggCoordinator : IDisposable
     private bool Busy => _press.IsPending || _dragging || _spring is not null || _capsule is not null;
     private double Now => _clock.Elapsed.TotalSeconds;
 
-    public void UpdateData(bool synced, bool known, double fill)
+    public void UpdateData(bool synced, bool known, double fill, double secondaryFill = 0)
     {
         _synced = synced;
         _known = known;
         _fill = Math.Clamp(fill, 0, 1);
+        _secondaryFill = Math.Clamp(secondaryFill, 0, 1);
         if ((!synced && (_press.IsPending || _dragging || _spring is not null))
             || (!known && _capsule is not null)) Cancel();
         if (!known) _clicks.Reset();
@@ -162,6 +165,7 @@ internal sealed class EasterEggCoordinator : IDisposable
         {
             _scale = VisualTreeHelper.GetDpi(_owner).DpiScaleX;
             _capsule = new CapsuleAnimation(_fill);
+            _secondaryCapsule = new CapsuleAnimation(_secondaryFill);
             _started = Now;
             _capsuleVisual.Opacity = 0;
             StartRendering();
@@ -220,7 +224,8 @@ internal sealed class EasterEggCoordinator : IDisposable
             CapsuleFrame frame = _capsule.Sample(elapsed, _fill);
             if (frame.Completed) { Cancel(); return; }
             _overlay ??= new EasterEggOverlay(_owner.Handle);
-            _overlay.DrawCapsule(Center(_capsuleVisual), _scale, frame, elapsed);
+            _overlay.DrawCapsule(Center(_capsuleVisual), _scale, frame, elapsed,
+                _secondaryCapsule?.Sample(elapsed, _secondaryFill));
             return;
         }
 
@@ -265,6 +270,7 @@ internal sealed class EasterEggCoordinator : IDisposable
         _capsulePressed = false;
         _spring = null;
         _capsule = null;
+        _secondaryCapsule = null;
         _clicks.Reset();
         if (Mouse.Captured == _dotTarget || Mouse.Captured == _capsuleTarget) Mouse.Capture(null);
         if (_rendering) CompositionTarget.Rendering -= OnRender;

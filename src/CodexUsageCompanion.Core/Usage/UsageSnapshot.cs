@@ -15,7 +15,19 @@ public sealed record UsageSnapshot(
     DateTimeOffset? ResetsAt,
     int? AvailableResetCount,
     SyncState State,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    public UsageLimitSnapshot WeeklyLimit => new(RemainingPercent, ResetsAt);
+
+    public UsageLimitSnapshot FiveHourLimit { get; init; } = UsageLimitSnapshot.Unknown;
+}
+
+public sealed record UsageLimitSnapshot(
+    int? RemainingPercent,
+    DateTimeOffset? ResetsAt)
+{
+    public static UsageLimitSnapshot Unknown { get; } = new(null, null);
+}
 
 public sealed record RateLimitWindow(
     double UsedPercent,

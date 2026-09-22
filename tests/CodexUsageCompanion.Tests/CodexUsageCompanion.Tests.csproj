@@ -2,10 +2,12 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <UseWPF>true</UseWPF>
     <AssemblyName>CodexUsageCompanion.Tests</AssemblyName>
     <RootNamespace>CodexUsageCompanion.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="System.IO" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit.v3" Version="3.1.0" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
@@ -15,5 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\CodexUsageCompanion.Core\CodexUsageCompanion.Core.csproj" />
+    <ProjectReference Include="..\..\src\CodexUsageCompanion\CodexUsageCompanion.csproj" />
   </ItemGroup>
 </Project>
