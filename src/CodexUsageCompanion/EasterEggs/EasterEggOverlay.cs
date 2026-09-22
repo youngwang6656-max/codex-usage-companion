@@ -1,0 +1,203 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+
+namespace CodexUsageCompanion.EasterEggs;
+
+/// <summary>A short-lived, input-transparent owned window. All drawing coordinates are physical pixels.</summary>
+internal sealed class EasterEggOverlay : Window
+{
+    private readonly EffectVisual _visual = new();
+    private readonly nint _handle;
+    private Rect _bounds;
+
+    public EasterEggOverlay(nint owner)
+    {
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Focusable = false;
+        IsHitTestVisible = false;
+        Width = Height = 1;
+        Content = _visual;
+        var helper = new WindowInteropHelper(this) { Owner = owner };
+        _handle = helper.EnsureHandle();
+        nint style = GetWindowLongPtr(_handle, -20);
+        // Layered + transparent means hit testing passes through even across process boundaries.
+        _ = SetWindowLongPtr(_handle, -20, style | (nint)0x080000A0L);
+        HwndSource.FromHwnd(_handle)?.AddHook(Hook);
+    }
+
+    public void DrawSpring(Vector2 anchor, Vector2 position, double scale)
+    {
+        double pad = 8 * scale;
+        var bounds = new Rect(
+            Math.Floor(Math.Min(anchor.X, position.X) - pad),
+            Math.Floor(Math.Min(anchor.Y, position.Y) - pad),
+            Math.Ceiling(Math.Abs(anchor.X - position.X) + 2 * pad),
+            Math.Ceiling(Math.Abs(anchor.Y - position.Y) + 2 * pad));
+        Position(bounds);
+        _visual.SetSpring(_bounds.TopLeft, anchor, position, scale);
+    }
+
+    public void DrawCapsule(Vector2 center, double scale, CapsuleFrame frame, double elapsed)
+    {
+        Position(new Rect(Math.Floor(center.X - 58 * scale), Math.Floor(center.Y - 34 * scale),
+            Math.Ceiling(116 * scale), Math.Ceiling(206 * scale)));
+        _visual.SetCapsule(_bounds.TopLeft, center, scale, frame, elapsed);
+    }
+
+    private void Position(Rect bounds)
+    {
+        if (_bounds != bounds)
+        {
+            _bounds = bounds;
+            _ = SetWindowPos(_handle, 0, (int)bounds.X, (int)bounds.Y,
+                Math.Max(1, (int)bounds.Width), Math.Max(1, (int)bounds.Height), 0x14);
+        }
+        if (!IsVisible)
+        {
+            Show();
+            // Show can apply WPF's DIP-based initial placement. Reapply physical bounds afterwards.
+            _ = SetWindowPos(_handle, 0, (int)bounds.X, (int)bounds.Y,
+                Math.Max(1, (int)bounds.Width), Math.Max(1, (int)bounds.Height), 0x54);
+        }
+    }
+
+    private static nint Hook(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (message == 0x84) { handled = true; return -1; } // HTTRANSPARENT
+        if (message == 0x21) { handled = true; return 3; } // MA_NOACTIVATE
+        return 0;
+    }
+
+    private sealed class EffectVisual : FrameworkElement
+    {
+        private static readonly Brush Track = FrozenBrush(0x34, 0x34, 0x39);
+        private static readonly Brush Liquid = FrozenBrush(0xB8, 0xB8, 0xBE);
+        private static readonly Brush Rubber = FrozenBrush(0x89, 0x89, 0x90);
+        private static readonly Brush Green = FrozenBrush(0x70, 0xD8, 0x9A);
+        private Point _origin;
+        private Vector2 _anchor;
+        private Vector2 _position;
+        private double _scale;
+        private CapsuleFrame? _capsule;
+        private double _elapsed;
+        private double _initialFill;
+
+        public void SetSpring(Point origin, Vector2 anchor, Vector2 position, double scale)
+        {
+            _origin = origin;
+            _anchor = anchor;
+            _position = position;
+            _scale = scale;
+            _capsule = null;
+            InvalidateVisual();
+        }
+
+        public void SetCapsule(Point origin, Vector2 center, double scale, CapsuleFrame frame, double elapsed)
+        {
+            _origin = origin;
+            _anchor = center;
+            _scale = scale;
+            _capsule = frame;
+            _elapsed = elapsed;
+            _initialFill = Math.Max(_initialFill, Math.Max(frame.Fill, frame.Liquid));
+            InvalidateVisual();
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            DpiScale dpi = VisualTreeHelper.GetDpi(this);
+            dc.PushTransform(new ScaleTransform(1 / dpi.DpiScaleX, 1 / dpi.DpiScaleY));
+            dc.PushTransform(new TranslateTransform(_anchor.X - _origin.X, _anchor.Y - _origin.Y));
+            dc.PushTransform(new ScaleTransform(_scale, _scale));
+            if (_capsule is { } capsule) DrawCapsule(dc, capsule);
+            else DrawSpring(dc);
+            dc.Pop(); dc.Pop(); dc.Pop();
+        }
+
+        private void DrawSpring(DrawingContext dc)
+        {
+            Vector2 displacement = (_position - _anchor) / (float)_scale;
+            double length = displacement.Length();
+            var pen = new Pen(Rubber, Math.Clamp(1.1 - length / 2500, .45, 1.1));
+            dc.PushOpacity(.65);
+            dc.DrawLine(pen, new Point(), new Point(displacement.X, displacement.Y));
+            dc.Pop();
+            dc.DrawEllipse(Green, null, new Point(displacement.X, displacement.Y), 3.5, 3.5);
+        }
+
+        private void DrawCapsule(DrawingContext dc, CapsuleFrame frame)
+        {
+            double gap = 3 * frame.Open;
+            DrawHalf(dc, -1, gap, frame);
+            DrawHalf(dc, 1, gap, frame);
+            int count = (int)Math.Ceiling(16 * _initialFill);
+            for (int i = 0; i < count; i++)
+            {
+                double born = .25 + .65 * i / Math.Max(1, count);
+                double age = _elapsed - born;
+                if (age < 0 || age > .46) continue;
+                double y = 16 * age + 650 * age * age;
+                double x = Math.Sin(i * 2.4) * (1 + age * 9);
+                double radius = (1.25 + .3 * (i % 3)) * Math.Sqrt(_initialFill);
+                dc.PushOpacity(Math.Clamp((.46 - age) / .13, 0, 1));
+                dc.DrawEllipse(Liquid, null, new Point(x, y + 3), radius, radius * (1.1 + age));
+                dc.Pop();
+            }
+            if (frame.Liquid > 0)
+            {
+                double length = Math.Min(32, (_elapsed - .25) * 130);
+                dc.PushOpacity(.8);
+                var stream = new StreamGeometry();
+                using (StreamGeometryContext c = stream.Open())
+                {
+                    double width = 1.6 * Math.Sqrt(frame.Liquid);
+                    c.BeginFigure(new Point(-width, 0), true, true);
+                    c.BezierTo(new Point(-width, length * .4), new Point(-.3, length), new Point(0, length), true, false);
+                    c.BezierTo(new Point(.3, length), new Point(width, length * .4), new Point(width, 0), true, false);
+                }
+                dc.DrawGeometry(Liquid, null, stream);
+                dc.Pop();
+            }
+        }
+
+        private static void DrawHalf(DrawingContext dc, int side, double gap, CapsuleFrame frame)
+        {
+            dc.PushTransform(new TranslateTransform(side * gap, 0));
+            dc.PushTransform(new RotateTransform(-side * 28 * frame.Open));
+            var track = new Pen(Track, 5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            dc.DrawLine(track, new Point(0, 0), new Point(side * 47.5, 0));
+            double filled = side < 0 ? Math.Min(50, frame.Fill * 100) : Math.Max(0, frame.Fill * 100 - 50);
+            if (filled > 0)
+            {
+                dc.PushClip(new RectangleGeometry(new Rect(-50, -2.5, 100, 5)));
+                double start = side < 0 ? -50 + (50 - filled) * frame.Open : 0;
+                dc.DrawRoundedRectangle(Liquid, null, new Rect(start, -2.5, filled, 5), 2.5, 2.5);
+                dc.Pop();
+            }
+            dc.Pop(); dc.Pop();
+        }
+
+        private static Brush FrozenBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint GetWindowLongPtr(nint hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern nint SetWindowLongPtr(nint hwnd, int index, nint value);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
+}

@@ -243,6 +243,7 @@ public sealed class CompanionHost : IAsyncDisposable
         CodexWindowState? previous = _lastWindowState;
         if (previous is not null && (state is null || previous.Handle != state.Handle))
         {
+            _window?.CancelEasterEggs();
             CancelIntegrationAttempt();
             _revealAnimator.Cancel();
             Interlocked.Increment(ref _visibilityGeneration);

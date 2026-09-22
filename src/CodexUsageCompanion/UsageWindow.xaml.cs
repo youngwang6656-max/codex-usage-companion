@@ -4,6 +4,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using CodexUsageCompanion.Usage;
 using CodexUsageCompanion.Windows;
+using CodexUsageCompanion.EasterEggs;
 
 namespace CodexUsageCompanion;
 
@@ -21,11 +22,15 @@ public partial class UsageWindow : Window
     private int _regionWidth = -1;
     private int _regionHeight = -1;
     private int _regionVisibleHeight = -1;
+    private readonly EasterEggCoordinator _easterEggs;
 
     public UsageWindow()
     {
         InitializeComponent();
+        _easterEggs = new EasterEggCoordinator(this, SyncHitTarget, SyncDot, CapsuleHitTarget, CapsuleVisual);
         SourceInitialized += OnSourceInitialized;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) _easterEggs.Cancel(); };
+        Closed += (_, _) => _easterEggs.Dispose();
     }
 
     public event Action? VisibilityToggleRequested;
@@ -49,7 +54,10 @@ public partial class UsageWindow : Window
         ProgressFill.Width = display.IsProgressKnown
             ? Math.Clamp(display.ProgressValue, 0, 100)
             : 0;
+        _easterEggs.UpdateData(display.IsSynced, display.IsProgressKnown, display.ProgressValue / 100);
     }
+
+    public void CancelEasterEggs() => _easterEggs.Cancel();
 
     public void SetVisibilityButtonVisible(bool visible) =>
         VisibilityButton.Visibility = visible ? Visibility.Visible : Visibility.Hidden;
@@ -176,8 +184,11 @@ public partial class UsageWindow : Window
             flags);
     }
 
-    private void OnVisibilityClicked(object sender, RoutedEventArgs eventArgs) =>
+    private void OnVisibilityClicked(object sender, RoutedEventArgs eventArgs)
+    {
+        _easterEggs.Cancel();
         VisibilityToggleRequested?.Invoke();
+    }
 
     private void OnRefreshClicked(object sender, RoutedEventArgs eventArgs) =>
         RefreshRequested?.Invoke();

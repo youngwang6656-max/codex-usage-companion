@@ -72,12 +72,11 @@
                            Foreground="{StaticResource SecondaryTextBrush}"
                            Margin="4,0,0,0"
                            VerticalAlignment="Center" />
-                <Ellipse x:Name="SyncDot"
-                         Width="7"
-                         Height="7"
-                         Fill="{StaticResource InactiveBrush}"
-                         Margin="14,0,7,0"
-                         VerticalAlignment="Center" />
+                <Grid x:Name="SyncHitTarget" Width="19" Height="24"
+                      Background="Transparent" Margin="8,0,1,0" VerticalAlignment="Center">
+                    <Ellipse x:Name="SyncDot" Width="7" Height="7"
+                             Fill="{StaticResource InactiveBrush}" />
+                </Grid>
                 <TextBlock x:Name="StatusText"
                            Foreground="{StaticResource SecondaryTextBrush}"
                            VerticalAlignment="Center" />
@@ -90,17 +89,18 @@
                            Foreground="{StaticResource PrimaryTextBrush}"
                            Margin="16,0,0,0"
                            VerticalAlignment="Center" />
-                <Grid Width="100"
-                      Height="5"
+                <Grid x:Name="CapsuleHitTarget" Width="100"
+                      Height="24" Background="Transparent"
                       Margin="10,1,0,0"
-                      VerticalAlignment="Center"
-                      ClipToBounds="True">
-                    <Border Background="{StaticResource TrackBrush}" CornerRadius="3" />
-                    <Border x:Name="ProgressFill"
+                      VerticalAlignment="Center">
+                    <Grid x:Name="CapsuleVisual" Height="5" ClipToBounds="True">
+                        <Border Background="{StaticResource TrackBrush}" CornerRadius="3" />
+                        <Border x:Name="ProgressFill"
                             Width="0"
                             Background="{StaticResource ProgressBrush}"
                             CornerRadius="3"
                             HorizontalAlignment="Left" />
+                    </Grid>
                 </Grid>
                 <TextBlock x:Name="ResetTimeText"
                            Foreground="{StaticResource SecondaryTextBrush}"

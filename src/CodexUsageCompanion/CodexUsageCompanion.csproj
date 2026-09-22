@@ -14,5 +14,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\CodexUsageCompanion.Core\CodexUsageCompanion.Core.csproj" />
+    <InternalsVisibleTo Include="CodexUsageCompanion.UiSmoke" />
   </ItemGroup>
 </Project>
