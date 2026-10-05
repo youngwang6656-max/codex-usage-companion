@@ -142,6 +142,26 @@ public sealed class CodexUsageClientTests
         Assert.Null(client.CurrentSnapshot.RemainingPercent);
     }
 
+    [Fact]
+    public async Task CreditOnlyNotificationUpdatesBalanceAndSparseNotificationPreservesItWithoutRpc()
+    {
+        var session = new FakeSession
+        {
+            RateLimitsJson = "{\"rateLimits\":{\"credits\":{\"balance\":\"250\",\"hasCredits\":true,\"unlimited\":false}}}",
+        };
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromHours(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("250", client.CurrentSnapshot.Credits?.Balance);
+        session.NotifyRateLimitsUpdated("{\"rateLimits\":{\"credits\":{\"balance\":\"200\",\"hasCredits\":true,\"unlimited\":false}}}");
+        Assert.Equal("200", client.CurrentSnapshot.Credits?.Balance);
+        session.NotifyRateLimitsUpdated(FakeSession.FiveHourOnlyNotificationJsonFor(35));
+        Assert.Equal("200", client.CurrentSnapshot.Credits?.Balance);
+        Assert.Equal(1, session.AccountReads);
+        Assert.Equal(1, session.RateLimitReads);
+        session.NotifyRateLimitsUpdated("{\"rateLimits\":{\"credits\":null}}");
+        Assert.Null(client.CurrentSnapshot.Credits?.Balance);
+    }
+
     private sealed class FixedClock(DateTimeOffset now) : IClock
     {
         public DateTimeOffset Now { get; } = now;

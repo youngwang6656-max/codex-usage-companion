@@ -136,6 +136,10 @@
                           StrokeEndLineCap="Flat" />
                 </Grid>
                 </Grid>
+                <TextBlock x:Name="RemainingCreditsText"
+                           Foreground="{StaticResource SecondaryTextBrush}"
+                           Margin="22,0,0,0"
+                           VerticalAlignment="Center" />
                 <TextBlock x:Name="ResetCreditsText"
                            Foreground="{StaticResource SecondaryTextBrush}"
                            Margin="22,0,0,0"

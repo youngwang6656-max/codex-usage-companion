@@ -20,7 +20,10 @@ public sealed record UsageSnapshot(
     public UsageLimitSnapshot WeeklyLimit => new(RemainingPercent, ResetsAt);
 
     public UsageLimitSnapshot FiveHourLimit { get; init; } = UsageLimitSnapshot.Unknown;
+    public AccountCreditsSnapshot? Credits { get; init; }
 }
+
+public sealed record AccountCreditsSnapshot(string? Balance, bool Unlimited);
 
 public sealed record UsageLimitSnapshot(
     int? RemainingPercent,

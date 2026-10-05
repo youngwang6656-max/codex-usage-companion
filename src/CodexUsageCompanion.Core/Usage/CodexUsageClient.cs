@@ -72,7 +72,8 @@ public sealed class CodexUsageClient : ICodexUsageClient
                 limits.PlanType ?? _notifiedPlanType ?? account.PlanType,
                 limits.Windows,
                 limits.AvailableResetCount,
-                _clock.Now);
+                _clock.Now,
+                limits.Credits);
 
             _hasSuccessfulSnapshot = true;
             Publish(snapshot);
@@ -140,6 +141,7 @@ public sealed class CodexUsageClient : ICodexUsageClient
             {
                 RateLimitsResult limits = CodexProtocolParser.ParseRateLimits(notificationJson);
                 bool hasUpdate = limits.Windows.Count > 0
+                    || limits.Credits is not null
                     || limits.AvailableResetCount.HasValue
                     || !string.IsNullOrWhiteSpace(limits.PlanType);
                 if (!hasUpdate)
@@ -152,10 +154,12 @@ public sealed class CodexUsageClient : ICodexUsageClient
                     limits.PlanType ?? _notifiedPlanType,
                     limits.Windows,
                     limits.AvailableResetCount,
-                    _clock.Now);
+                    _clock.Now,
+                    limits.Credits);
                 UsageSnapshot merged = projected with
                 {
                     PlanLabel = projected.PlanLabel ?? current.PlanLabel,
+                    Credits = projected.Credits ?? current.Credits,
                     RemainingPercent = projected.RemainingPercent ?? current.RemainingPercent,
                     ResetsAt = projected.ResetsAt ?? current.ResetsAt,
                     FiveHourLimit = MergeLimit(

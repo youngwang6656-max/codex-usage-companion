@@ -51,6 +51,7 @@ public partial class UsageWindow : Window
         FiveHourPercentText.Text = display.FiveHourPercentText;
         FiveHourResetText.Text = display.FiveHourResetText;
         ResetCreditsText.Text = display.ResetCreditsText;
+        RemainingCreditsText.Text = display.RemainingCreditsText;
         SyncDot.Fill = (Brush)FindResource(display.IsSynced ? "SyncedBrush" : "InactiveBrush");
 
         UsageProgressGeometry geometry = UsageProgressGeometry.Create(

@@ -54,7 +54,10 @@ public static class CodexProtocolParser
         return new RateLimitsResult(
             windows.ToArray(),
             availableResetCount,
-            FindPlanType(root));
+            FindPlanType(root))
+        {
+            Credits = FindCredits(root),
+        };
     }
 
     public static string? ParseAccountUpdated(string? json)
@@ -121,6 +124,37 @@ public static class CodexProtocolParser
             };
             CollectWindows(property.Value, destination, childDuration);
         }
+    }
+
+    private static AccountCreditsSnapshot? FindCredits(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (element.TryGetProperty("credits", out JsonElement credits))
+        {
+            string? balance = credits.ValueKind == JsonValueKind.Object
+                && credits.TryGetProperty("balance", out JsonElement value)
+                && value.ValueKind == JsonValueKind.String
+                    ? value.GetString() : null;
+            bool unlimited = credits.ValueKind == JsonValueKind.Object
+                && credits.TryGetProperty("unlimited", out JsonElement flag)
+                && flag.ValueKind == JsonValueKind.True;
+            return new AccountCreditsSnapshot(balance, unlimited);
+        }
+
+        foreach (JsonProperty property in element.EnumerateObject())
+        {
+            AccountCreditsSnapshot? nested = FindCredits(property.Value);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
     }
 
     private static string? FindPlanType(JsonElement element)

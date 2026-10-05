@@ -19,6 +19,7 @@ public sealed record UsageDisplayModel(
     public string WeeklyResetTimeText { get; init; } = "—";
 
     public bool IsWeeklyResetKnown { get; init; }
+    public string RemainingCreditsText { get; init; } = "剩余额度：—";
 
     public static UsageDisplayModel FromSnapshot(UsageSnapshot snapshot, TimeZoneInfo timeZone)
     {
@@ -58,7 +59,21 @@ public sealed record UsageDisplayModel(
         {
             WeeklyResetTimeText = FormatFiveHourReset(weekly.ResetsAt, timeZone),
             IsWeeklyResetKnown = weekly.ResetsAt is not null,
+            RemainingCreditsText = "剩余额度：" + FormatCredits(snapshot.Credits),
         };
+    }
+
+    private static string FormatCredits(AccountCreditsSnapshot? credits)
+    {
+        if (credits?.Unlimited == true)
+        {
+            return "不限";
+        }
+
+        return decimal.TryParse(credits?.Balance, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal balance)
+            && balance >= 0
+                ? decimal.Truncate(balance).ToString("0", CultureInfo.InvariantCulture)
+                : "—";
     }
 
     private static string FormatPercent(int? remainingPercent) =>

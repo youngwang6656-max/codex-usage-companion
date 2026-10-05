@@ -26,7 +26,8 @@ public static class UsageProjection
         string? planType,
         IEnumerable<RateLimitWindow> windows,
         int? availableResetCount,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        AccountCreditsSnapshot? credits = null)
     {
         ArgumentNullException.ThrowIfNull(windows);
 
@@ -60,6 +61,7 @@ public static class UsageProjection
             now)
         {
             FiveHourLimit = ProjectLimit(fiveHourWindow),
+            Credits = credits,
         };
     }
 

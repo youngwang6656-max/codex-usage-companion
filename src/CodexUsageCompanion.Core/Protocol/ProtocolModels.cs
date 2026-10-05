@@ -7,7 +7,10 @@ public sealed record AccountResult(string? PlanType, bool AuthenticationRequired
 public sealed record RateLimitsResult(
     IReadOnlyList<RateLimitWindow> Windows,
     int? AvailableResetCount,
-    string? PlanType);
+    string? PlanType)
+{
+    public AccountCreditsSnapshot? Credits { get; init; }
+}
 
 public sealed record JsonRpcNotification(string Method, System.Text.Json.JsonElement? Params);
 

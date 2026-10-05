@@ -19,6 +19,7 @@ public static class UsageFreshness
             ResetsAt = null,
             FiveHourLimit = UsageLimitSnapshot.Unknown,
             AvailableResetCount = null,
+            Credits = null,
             State = SyncState.Offline,
         };
     }
