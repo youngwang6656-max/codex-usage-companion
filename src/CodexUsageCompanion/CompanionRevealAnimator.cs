@@ -70,10 +70,9 @@ internal sealed class CompanionRevealAnimator : ICompanionRevealAnimator
         previous?.Cancel();
 
         double target = Math.Clamp(targetProgress, 0, 1);
-        TimeSpan duration = CompanionAnimationMath.ScaleDuration(
-            fullDuration,
-            start,
-            target);
+        TimeSpan duration = System.Windows.SystemParameters.ClientAreaAnimation
+            ? CompanionAnimationMath.ScaleDuration(fullDuration, start, target)
+            : TimeSpan.Zero;
         return RunAsync(
             generation,
             start,

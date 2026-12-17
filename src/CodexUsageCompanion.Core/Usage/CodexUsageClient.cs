@@ -10,7 +10,9 @@ public sealed class CodexUsageClient : ICodexUsageClient
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _pollingTask;
-    private string? _notifiedPlanType;
+    private readonly object _accountGate = new();
+    private int _accountVersion;
+    private WindowDurations _durations;
     private bool _hasSuccessfulSnapshot;
     private bool _disposed;
 
@@ -43,40 +45,52 @@ public sealed class CodexUsageClient : ICodexUsageClient
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            Publish(EmptySnapshot(SyncState.Offline, _clock.Now));
+            Publish(EmptySnapshot(SyncState.Offline, _clock.Now), _accountVersion);
         }
 
         await RefreshAsync(cancellationToken).ConfigureAwait(false);
         _pollingTask ??= PollAsync(_lifetime.Token);
     }
 
-    public async Task RefreshAsync(CancellationToken cancellationToken)
+    public Task RefreshAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        return ReadUsageAsync(Volatile.Read(ref _accountVersion), null, cancellationToken);
+    }
+
+    private async Task ReadUsageAsync(int version, string? notifiedPlan, CancellationToken cancellationToken)
+    {
         await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        string? accountPlan = notifiedPlan;
         try
         {
-            AccountResult account = CodexProtocolParser.ParseAccount(
-                await _session.ReadAccountAsync(cancellationToken).ConfigureAwait(false));
+            if (version != Volatile.Read(ref _accountVersion)) return;
 
-            if (account.AuthenticationRequired)
+            if (notifiedPlan is null)
             {
-                Publish(UsageFreshness.AuthenticationRequired(CurrentSnapshot, _clock.Now));
-                return;
+                AccountResult account = CodexProtocolParser.ParseAccount(
+                    await _session.ReadAccountAsync(cancellationToken).ConfigureAwait(false));
+                if (version != Volatile.Read(ref _accountVersion)) return;
+                if (account.AuthenticationRequired)
+                {
+                    Publish(UsageFreshness.AuthenticationRequired(CurrentSnapshot, _clock.Now), version);
+                    return;
+                }
+
+                accountPlan = account.PlanType;
             }
 
             RateLimitsResult limits = CodexProtocolParser.ParseRateLimits(
                 await _session.ReadRateLimitsAsync(cancellationToken).ConfigureAwait(false));
 
             UsageSnapshot snapshot = UsageProjection.Create(
-                limits.PlanType ?? _notifiedPlanType ?? account.PlanType,
+                UsageProjection.GetPlanLabel(limits.PlanType) is null ? accountPlan : limits.PlanType,
                 limits.Windows,
                 limits.AvailableResetCount,
                 _clock.Now,
                 limits.Credits);
 
-            _hasSuccessfulSnapshot = true;
-            Publish(snapshot);
+            Publish(snapshot, version, limits.Durations);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -84,10 +98,13 @@ public sealed class CodexUsageClient : ICodexUsageClient
         }
         catch (Exception)
         {
-            UsageSnapshot failed = _hasSuccessfulSnapshot
-                ? UsageFreshness.OnConnectionFailure(CurrentSnapshot, _clock.Now)
-                : EmptySnapshot(SyncState.Offline, _clock.Now);
-            Publish(failed);
+            string? plan = UsageProjection.GetPlanLabel(accountPlan);
+            UsageSnapshot previous = CurrentSnapshot;
+            bool samePlan = plan is null || previous.PlanLabel == plan;
+            UsageSnapshot failed = _hasSuccessfulSnapshot && samePlan
+                ? UsageFreshness.OnConnectionFailure(previous, _clock.Now)
+                : EmptySnapshot(SyncState.Offline, _clock.Now) with { PlanLabel = plan ?? previous.PlanLabel };
+            Publish(failed, version);
         }
         finally
         {
@@ -97,12 +114,12 @@ public sealed class CodexUsageClient : ICodexUsageClient
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed)
+        lock (_accountGate)
         {
-            return;
+            if (_disposed) return;
+            _disposed = true;
         }
 
-        _disposed = true;
         _session.RateLimitsUpdated -= OnRateLimitsUpdated;
         _session.AccountUpdated -= OnAccountUpdated;
         _lifetime.Cancel();
@@ -118,6 +135,8 @@ public sealed class CodexUsageClient : ICodexUsageClient
             }
         }
 
+        // Drain any notification-triggered read before disposing the session and semaphore.
+        await _refreshLock.WaitAsync().ConfigureAwait(false);
         await _session.DisposeAsync().ConfigureAwait(false);
         _lifetime.Dispose();
         _refreshLock.Dispose();
@@ -128,18 +147,33 @@ public sealed class CodexUsageClient : ICodexUsageClient
         using var timer = new PeriodicTimer(_refreshInterval);
         while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
         {
-            await RefreshAsync(cancellationToken).ConfigureAwait(false);
+            await ReadUsageAsync(Volatile.Read(ref _accountVersion), null, cancellationToken).ConfigureAwait(false);
         }
     }
 
     private async void OnRateLimitsUpdated(object? sender, string notificationJson)
     {
+        int version;
+        CancellationToken token;
+        lock (_accountGate)
+        {
+            if (_disposed) return;
+            version = _accountVersion;
+            token = _lifetime.Token;
+        }
+
         try
         {
-            await _refreshLock.WaitAsync(_lifetime.Token).ConfigureAwait(false);
+            await _refreshLock.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                RateLimitsResult limits = CodexProtocolParser.ParseRateLimits(notificationJson);
+                WindowDurations previous;
+                lock (_accountGate)
+                {
+                    if (version != _accountVersion || CurrentSnapshot.State == SyncState.AuthenticationRequired) return;
+                    previous = _durations;
+                }
+                RateLimitsResult limits = CodexProtocolParser.ParseRateLimits(notificationJson, previous);
                 bool hasUpdate = limits.Windows.Count > 0
                     || limits.Credits is not null
                     || limits.AvailableResetCount.HasValue
@@ -150,12 +184,25 @@ public sealed class CodexUsageClient : ICodexUsageClient
                 }
 
                 UsageSnapshot current = CurrentSnapshot;
+                bool planChanged = UsageProjection.GetPlanLabel(limits.PlanType) is string label
+                    && label != current.PlanLabel;
+                if (planChanged)
+                {
+                    limits = CodexProtocolParser.ParseRateLimits(notificationJson);
+                }
+
                 UsageSnapshot projected = UsageProjection.Create(
-                    limits.PlanType ?? _notifiedPlanType,
+                    limits.PlanType,
                     limits.Windows,
                     limits.AvailableResetCount,
                     _clock.Now,
                     limits.Credits);
+                if (planChanged)
+                {
+                    Publish(projected, version, limits.Durations);
+                    return;
+                }
+
                 UsageSnapshot merged = projected with
                 {
                     PlanLabel = projected.PlanLabel ?? current.PlanLabel,
@@ -169,8 +216,7 @@ public sealed class CodexUsageClient : ICodexUsageClient
                         ?? current.AvailableResetCount,
                 };
 
-                _hasSuccessfulSnapshot = true;
-                Publish(merged);
+                Publish(merged, version, limits.Durations);
             }
             finally
             {
@@ -185,27 +231,54 @@ public sealed class CodexUsageClient : ICodexUsageClient
         }
     }
 
-    private void OnAccountUpdated(object? sender, string? planType)
+    private async void OnAccountUpdated(object? sender, string? planType)
     {
-        _notifiedPlanType = planType;
-        if (string.IsNullOrWhiteSpace(planType))
+        int version;
+        CancellationToken token;
+        lock (_accountGate)
         {
-            Publish(UsageFreshness.AuthenticationRequired(CurrentSnapshot, _clock.Now));
-            return;
+            if (_disposed) return;
+            version = ++_accountVersion;
+            _hasSuccessfulSnapshot = false;
+            _durations = default;
+            token = _lifetime.Token;
+            if (string.IsNullOrWhiteSpace(planType))
+            {
+                Publish(UsageFreshness.AuthenticationRequired(CurrentSnapshot, _clock.Now), version);
+                return;
+            }
+
+            // Account notifications carry no identity. Even a same-tier switch invalidates old balances.
+            Publish(EmptySnapshot(SyncState.Syncing, _clock.Now) with
+            {
+                PlanLabel = UsageProjection.GetPlanLabel(planType),
+            }, version);
         }
 
-        UsageSnapshot updated = CurrentSnapshot with
+        try
         {
-            PlanLabel = UsageProjection.GetPlanLabel(planType),
-            UpdatedAt = _clock.Now,
-        };
-        Publish(updated);
+            await ReadUsageAsync(version, planType, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
     }
 
-    private void Publish(UsageSnapshot snapshot)
+    private void Publish(UsageSnapshot snapshot, int version, WindowDurations durations = default)
     {
-        CurrentSnapshot = snapshot;
-        SnapshotChanged?.Invoke(this, snapshot);
+        lock (_accountGate)
+        {
+            // A slow read from the previous account must never undo a logout or account switch.
+            if (_disposed || version != _accountVersion) return;
+            if (snapshot.State != SyncState.Syncing)
+            {
+                _hasSuccessfulSnapshot = snapshot.State == SyncState.Synced;
+                _durations = durations;
+            }
+
+            CurrentSnapshot = snapshot;
+            SnapshotChanged?.Invoke(this, snapshot);
+        }
     }
 
     private static UsageLimitSnapshot MergeLimit(

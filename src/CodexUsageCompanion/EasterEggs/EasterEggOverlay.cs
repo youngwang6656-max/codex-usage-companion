@@ -79,10 +79,10 @@ internal sealed class EasterEggOverlay : Window
 
     private sealed class EffectVisual : FrameworkElement
     {
-        private static readonly Brush Track = FrozenBrush(0x29, 0x29, 0x2E);
-        private static readonly Brush Liquid = FrozenBrush(0xB8, 0xB8, 0xBE);
-        private static readonly Brush Shade = FrozenBrush(0x8D, 0x8D, 0x94);
-        private static readonly Brush Chrome = FrozenBrush(0xF1, 0xF1, 0xF4);
+        private static readonly Brush Track = (Brush)Application.Current.FindResource("CapsuleTrackBrush");
+        private static readonly Brush Liquid = (Brush)Application.Current.FindResource("ProgressBrush");
+        private static readonly Brush Shade = (Brush)Application.Current.FindResource("ProgressShadeBrush");
+        private static readonly Brush Chrome = (Brush)Application.Current.FindResource("ProgressChromeBrush");
         private static readonly Brush Rubber = FrozenBrush(0x89, 0x89, 0x90);
         private static readonly Brush Green = FrozenBrush(0x70, 0xD8, 0x9A);
         private Point _origin;
@@ -93,6 +93,7 @@ internal sealed class EasterEggOverlay : Window
         private double _elapsed;
         private double _initialFill;
         private CapsuleFrame _secondary;
+        private bool _dual;
 
         public void SetSpring(Point origin, Vector2 anchor, Vector2 position, double scale)
         {
@@ -110,6 +111,7 @@ internal sealed class EasterEggOverlay : Window
             _anchor = center;
             _scale = scale;
             _capsule = frame;
+            _dual = secondary is not null;
             _secondary = secondary ?? new CapsuleFrame(frame.Open, 0, 0, frame.Completed);
             _elapsed = elapsed;
             _initialFill = Math.Max(_initialFill, Math.Max(Math.Max(frame.Fill, frame.Liquid), Math.Max(_secondary.Fill, _secondary.Liquid)));
@@ -142,7 +144,7 @@ internal sealed class EasterEggOverlay : Window
         {
             double gap = 3 * frame.Open;
             UsageProgressGeometry geometry = UsageProgressGeometry.Create(
-                (int)Math.Round(frame.Fill * 100), (int)Math.Round(_secondary.Fill * 100));
+                (int)Math.Round(frame.Fill * 100), _dual ? (int)Math.Round(_secondary.Fill * 100) : null);
             DrawHalf(dc, -1, gap, frame, geometry);
             DrawHalf(dc, 1, gap, frame, geometry);
             int count = (int)Math.Ceiling(16 * _initialFill);
@@ -188,10 +190,13 @@ internal sealed class EasterEggOverlay : Window
             dc.PushTransform(new TranslateTransform(side < 0 ? Math.Max(0, 66 - geometry.WeeklyEndpointX) * frame.Open : 0, 0));
             dc.DrawGeometry(Liquid, null, UsageProgressGeometryFactory.CreateFillGeometry(geometry, geometry.WeeklyEndpointX));
             dc.Pop();
-            dc.PushOpacity(.34);
-            dc.PushTransform(new TranslateTransform(side < 0 ? Math.Max(0, 66 - geometry.FiveHourEndpointX) * frame.Open : 0, 0));
-            dc.DrawGeometry(Shade, null, UsageProgressGeometryFactory.CreateFillGeometry(geometry, geometry.FiveHourEndpointX));
-            dc.Pop(); dc.Pop();
+            if (geometry.IsFiveHourKnown)
+            {
+                dc.PushOpacity(.34);
+                dc.PushTransform(new TranslateTransform(side < 0 ? Math.Max(0, 66 - geometry.FiveHourEndpointX) * frame.Open : 0, 0));
+                dc.DrawGeometry(Shade, null, UsageProgressGeometryFactory.CreateFillGeometry(geometry, geometry.FiveHourEndpointX));
+                dc.Pop(); dc.Pop();
+            }
             dc.PushClip(UsageProgressGeometryFactory.CreateChromeClipGeometry(geometry));
             dc.PushOpacity(.76);
             dc.DrawGeometry(null, new Pen(Chrome, 1.5), UsageProgressGeometryFactory.CreateProgressChromeGeometry(geometry));

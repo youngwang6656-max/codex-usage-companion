@@ -31,7 +31,7 @@ internal sealed class EasterEggCoordinator : IDisposable
     private bool _applyingFrame;
     private bool _disposed;
     private double _fill;
-    private double _secondaryFill;
+    private double? _secondaryFill;
     private double _scale = 1;
     private double _lastFrame;
     private double _nextFrame;
@@ -65,12 +65,13 @@ internal sealed class EasterEggCoordinator : IDisposable
     private bool Busy => _press.IsPending || _dragging || _spring is not null || _capsule is not null;
     private double Now => _clock.Elapsed.TotalSeconds;
 
-    public void UpdateData(bool synced, bool known, double fill, double secondaryFill = 0)
+    public void UpdateData(bool synced, bool known, double fill, double? secondaryFill = null)
     {
         _synced = synced;
         _known = known;
         _fill = Math.Clamp(fill, 0, 1);
-        _secondaryFill = Math.Clamp(secondaryFill, 0, 1);
+        if (_secondaryFill.HasValue != secondaryFill.HasValue && _capsule is not null) Cancel();
+        _secondaryFill = secondaryFill is double value ? Math.Clamp(value, 0, 1) : null;
         if ((!synced && (_press.IsPending || _dragging || _spring is not null))
             || (!known && _capsule is not null)) Cancel();
         if (!known) _clicks.Reset();
@@ -78,7 +79,7 @@ internal sealed class EasterEggCoordinator : IDisposable
 
     private void OnDotDown(object sender, MouseButtonEventArgs e)
     {
-        if (_disposed || Busy || !_synced || !_owner.IsVisible) return;
+        if (_disposed || Busy || !_synced || !_owner.IsVisible || !SystemParameters.ClientAreaAnimation) return;
         _scale = VisualTreeHelper.GetDpi(_owner).DpiScaleX;
         Vector2 cursor = ToDips(EasterEggNative.Cursor());
         _grabOffset = cursor - ToDips(Center(_dotVisual));
@@ -150,7 +151,7 @@ internal sealed class EasterEggCoordinator : IDisposable
 
     private void OnCapsuleDown(object sender, MouseButtonEventArgs e)
     {
-        if (_disposed || Busy || !_known) return;
+        if (_disposed || Busy || !_known || !SystemParameters.ClientAreaAnimation) return;
         _capsulePressed = Mouse.Capture(_capsuleTarget);
         e.Handled = true;
     }
@@ -163,9 +164,8 @@ internal sealed class EasterEggCoordinator : IDisposable
         if (!complete || Busy || !_known) return;
         if (_clicks.Click(Now))
         {
-            _scale = VisualTreeHelper.GetDpi(_owner).DpiScaleX;
             _capsule = new CapsuleAnimation(_fill);
-            _secondaryCapsule = new CapsuleAnimation(_secondaryFill);
+            _secondaryCapsule = _secondaryFill is double fill ? new CapsuleAnimation(fill) : null;
             _started = Now;
             _capsuleVisual.Opacity = 0;
             StartRendering();
@@ -224,8 +224,8 @@ internal sealed class EasterEggCoordinator : IDisposable
             CapsuleFrame frame = _capsule.Sample(elapsed, _fill);
             if (frame.Completed) { Cancel(); return; }
             _overlay ??= new EasterEggOverlay(_owner.Handle);
-            _overlay.DrawCapsule(Center(_capsuleVisual), _scale, frame, elapsed,
-                _secondaryCapsule?.Sample(elapsed, _secondaryFill));
+            _overlay.DrawCapsule(Center(_capsuleVisual), VisualScale(_capsuleVisual), frame, elapsed,
+                _secondaryCapsule?.Sample(elapsed, _secondaryFill.GetValueOrDefault()));
             return;
         }
 
@@ -251,10 +251,21 @@ internal sealed class EasterEggCoordinator : IDisposable
         }
 
         _overlay ??= new EasterEggOverlay(_owner.Handle);
-        _overlay.DrawSpring(anchor * (float)_scale, _position * (float)_scale, _scale);
+        _overlay.DrawSpring(anchor * (float)_scale, _position * (float)_scale, VisualScale(_dotVisual));
     }
 
     private Vector2 ToDips(Vector2 pixels) => pixels / (float)_scale;
+
+    private static double VisualScale(FrameworkElement element)
+    {
+        double width = element.ActualWidth;
+        Point left = element.PointToScreen(new Point());
+        Point right = element.PointToScreen(new Point(width, 0));
+        double physicalWidth = right.X - left.X;
+        return width > 0 && physicalWidth > 0
+            ? physicalWidth / width
+            : VisualTreeHelper.GetDpi(element).DpiScaleX;
+    }
 
     private static Vector2 Center(FrameworkElement element)
     {

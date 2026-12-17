@@ -72,6 +72,35 @@ public sealed class CodexProtocolParserTests
     }
 
     [Fact]
+    public void ParseRateLimits_MainCodexBucketDoesNotInheritOtherModels()
+    {
+        var result = CodexProtocolParser.ParseRateLimits("""
+            {"rateLimits":{}, "rateLimitsByLimitId":{
+              "other":{"planType":"plus","primary":{"usedPercent":40,"windowDurationMins":300},
+                       "credits":{"balance":"100"}},
+              "codex":{"planType":"prolite","primary":{"usedPercent":12,"windowDurationMins":10080}}
+            }}
+            """);
+
+        Assert.Equal("prolite", result.PlanType);
+        Assert.Null(result.Credits);
+        Assert.Equal(10080, Assert.Single(result.Windows).WindowDurationMinutes);
+    }
+
+    [Fact]
+    public void ParseRateLimits_NullOptionalNumbersDoNotBreakSync()
+    {
+        var result = CodexProtocolParser.ParseRateLimits("""
+            {"rateLimits":{"primary":{"usedPercent":100,"windowDurationMins":null,"resetsAt":null},
+                           "secondary":{"usedPercent":10,"windowDurationMins":10080,"resetsAt":999999999999}}}
+            """);
+        var snapshot = UsageProjection.Create(result.PlanType, result.Windows, null, DateTimeOffset.UtcNow);
+        Assert.Equal(90, snapshot.RemainingPercent);
+        Assert.Null(snapshot.ResetsAt);
+        Assert.Null(snapshot.FiveHourLimit.RemainingPercent);
+    }
+
+    [Fact]
     public void ParseRateLimits_RejectsMalformedJson()
     {
         Assert.Throws<ProtocolException>(() => CodexProtocolParser.ParseRateLimits("not-json"));
@@ -101,5 +130,6 @@ public sealed class CodexProtocolParserTests
             "pro",
             CodexProtocolParser.ParseAccountUpdated("""{"authMode":"chatgpt","planType":"pro"}"""));
         Assert.Null(CodexProtocolParser.ParseAccountUpdated("""{"authMode":null,"planType":null}"""));
+        Assert.Equal("unknown", CodexProtocolParser.ParseAccountUpdated("""{"authMode":"chatgpt","planType":null}"""));
     }
 }

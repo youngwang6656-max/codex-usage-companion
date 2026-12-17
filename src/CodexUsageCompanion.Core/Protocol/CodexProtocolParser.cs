@@ -18,45 +18,55 @@ public static class CodexProtocolParser
             return new AccountResult(null, AuthenticationRequired: true);
         }
 
-        string? planType = account.TryGetProperty("planType", out JsonElement plan)
-            && plan.ValueKind == JsonValueKind.String
-                ? plan.GetString()
-                : null;
-
-        return new AccountResult(planType, AuthenticationRequired: false);
+        return new AccountResult(ReadPlanType(account), AuthenticationRequired: false);
     }
 
-    public static RateLimitsResult ParseRateLimits(string json)
+    public static RateLimitsResult ParseRateLimits(string json, WindowDurations previous = default)
     {
         using JsonDocument document = Parse(json, "account/rateLimits/read");
         JsonElement root = document.RootElement;
-        var windows = new HashSet<RateLimitWindow>();
-
-        if (root.TryGetProperty("rateLimits", out JsonElement rateLimits))
+        // Do not splice together windows, credits or plans from separately metered models.
+        JsonElement limits = default;
+        if (root.TryGetProperty("rateLimitsByLimitId", out JsonElement buckets)
+            && buckets.ValueKind == JsonValueKind.Object
+            && buckets.TryGetProperty("codex", out JsonElement codex)
+            && codex.ValueKind == JsonValueKind.Object)
         {
-            CollectWindows(rateLimits, windows);
+            limits = codex;
+        }
+        else if (root.TryGetProperty("rateLimits", out JsonElement legacy)
+            && legacy.ValueKind == JsonValueKind.Object
+            && (!legacy.TryGetProperty("limitId", out JsonElement id)
+                || id.ValueKind != JsonValueKind.String
+                || string.IsNullOrEmpty(id.GetString())
+                || string.Equals(id.GetString(), "codex", StringComparison.OrdinalIgnoreCase)))
+        {
+            limits = legacy;
         }
 
-        if (root.TryGetProperty("rateLimitsByLimitId", out JsonElement byLimitId))
+        var windows = new List<RateLimitWindow>(2);
+        WindowDurations durations = previous;
+        if (limits.ValueKind == JsonValueKind.Object)
         {
-            CollectWindows(byLimitId, windows);
+            durations = new WindowDurations(
+                ReadWindow(limits, "primary", previous.Primary, PrimaryWindowDurationMinutes, windows),
+                ReadWindow(limits, "secondary", previous.Secondary, SecondaryWindowDurationMinutes, windows));
         }
 
         int? availableResetCount = null;
         if (root.TryGetProperty("rateLimitResetCredits", out JsonElement credits)
             && credits.ValueKind == JsonValueKind.Object
             && credits.TryGetProperty("availableCount", out JsonElement count)
+            && count.ValueKind == JsonValueKind.Number
             && count.TryGetInt32(out int parsedCount))
         {
             availableResetCount = parsedCount;
         }
 
-        return new RateLimitsResult(
-            windows.ToArray(),
-            availableResetCount,
-            FindPlanType(root))
+        return new RateLimitsResult(windows, availableResetCount, ReadPlanType(limits) ?? ReadPlanType(root))
         {
-            Credits = FindCredits(root),
+            Credits = ReadCredits(limits) ?? ReadCredits(root),
+            Durations = durations,
         };
     }
 
@@ -69,17 +79,23 @@ public static class CodexProtocolParser
 
         using JsonDocument document = Parse(json, "account/updated");
         JsonElement root = document.RootElement;
-        return root.TryGetProperty("planType", out JsonElement planType)
-            && planType.ValueKind == JsonValueKind.String
-                ? planType.GetString()
-                : null;
+        // A signed-in account can lack a ChatGPT plan. Only a missing auth mode means sign-out.
+        return ReadPlanType(root) ?? (root.TryGetProperty("authMode", out JsonElement mode)
+            && mode.ValueKind == JsonValueKind.String ? "unknown" : null);
     }
 
     private static JsonDocument Parse(string json, string method)
     {
         try
         {
-            return JsonDocument.Parse(json);
+            JsonDocument document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                return document;
+            }
+
+            document.Dispose();
+            throw new ProtocolException($"Codex {method} expected an object.");
         }
         catch (JsonException exception)
         {
@@ -87,99 +103,60 @@ public static class CodexProtocolParser
         }
     }
 
-    private static void CollectWindows(
-        JsonElement element,
-        ISet<RateLimitWindow> destination,
-        int? inferredDurationMinutes = null)
+    private static int? ReadWindow(
+        JsonElement limits,
+        string slot,
+        int? previousDuration,
+        int legacyDuration,
+        List<RateLimitWindow> windows)
     {
-        if (element.ValueKind != JsonValueKind.Object)
+        if (!limits.TryGetProperty(slot, out JsonElement window)
+            || window.ValueKind != JsonValueKind.Object
+            || !window.TryGetProperty("usedPercent", out JsonElement used)
+            || used.ValueKind != JsonValueKind.Number
+            || !used.TryGetDouble(out double percent)
+            || !double.IsFinite(percent))
         {
-            return;
+            return previousDuration;
         }
 
-        if (element.TryGetProperty("usedPercent", out JsonElement usedPercent)
-            && usedPercent.TryGetDouble(out double parsedUsedPercent))
+        long? resetsAt = window.TryGetProperty("resetsAt", out JsonElement reset)
+            && reset.ValueKind == JsonValueKind.Number && reset.TryGetInt64(out long seconds)
+            ? seconds : null;
+        // A weekly-only plan can use the primary slot. Carry its period across sparse updates.
+        int? duration = !window.TryGetProperty("windowDurationMins", out JsonElement field)
+            ? previousDuration ?? legacyDuration
+            : field.ValueKind == JsonValueKind.Number && field.TryGetInt32(out int minutes) ? minutes : null;
+        var parsed = new RateLimitWindow(percent, resetsAt, duration);
+        if (!windows.Contains(parsed))
         {
-            long? resetsAt = element.TryGetProperty("resetsAt", out JsonElement reset)
-                && reset.TryGetInt64(out long parsedReset)
-                    ? parsedReset
-                    : null;
-
-            int? duration = element.TryGetProperty("windowDurationMins", out JsonElement durationElement)
-                && durationElement.TryGetInt32(out int parsedDuration)
-                    ? parsedDuration
-                    : inferredDurationMinutes;
-
-            destination.Add(new RateLimitWindow(parsedUsedPercent, resetsAt, duration));
-            return;
+            windows.Add(parsed);
         }
-
-        foreach (JsonProperty property in element.EnumerateObject())
-        {
-            int? childDuration = property.Name switch
-            {
-                "primary" => PrimaryWindowDurationMinutes,
-                "secondary" => SecondaryWindowDurationMinutes,
-                _ => null,
-            };
-            CollectWindows(property.Value, destination, childDuration);
-        }
+        return duration;
     }
 
-    private static AccountCreditsSnapshot? FindCredits(JsonElement element)
+    private static AccountCreditsSnapshot? ReadCredits(JsonElement element)
     {
-        if (element.ValueKind != JsonValueKind.Object)
+        if (element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty("credits", out JsonElement credits))
         {
             return null;
         }
 
-        if (element.TryGetProperty("credits", out JsonElement credits))
-        {
-            string? balance = credits.ValueKind == JsonValueKind.Object
-                && credits.TryGetProperty("balance", out JsonElement value)
-                && value.ValueKind == JsonValueKind.String
-                    ? value.GetString() : null;
-            bool unlimited = credits.ValueKind == JsonValueKind.Object
-                && credits.TryGetProperty("unlimited", out JsonElement flag)
-                && flag.ValueKind == JsonValueKind.True;
-            return new AccountCreditsSnapshot(balance, unlimited);
-        }
-
-        foreach (JsonProperty property in element.EnumerateObject())
-        {
-            AccountCreditsSnapshot? nested = FindCredits(property.Value);
-            if (nested is not null)
-            {
-                return nested;
-            }
-        }
-
-        return null;
+        string? balance = credits.ValueKind == JsonValueKind.Object
+            && credits.TryGetProperty("balance", out JsonElement value)
+            && value.ValueKind == JsonValueKind.String
+                ? value.GetString() : null;
+        bool unlimited = credits.ValueKind == JsonValueKind.Object
+            && credits.TryGetProperty("unlimited", out JsonElement flag)
+            && flag.ValueKind == JsonValueKind.True;
+        return new AccountCreditsSnapshot(balance, unlimited);
     }
 
-    private static string? FindPlanType(JsonElement element)
-    {
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        if (element.TryGetProperty("planType", out JsonElement planType)
-            && planType.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(planType.GetString()))
-        {
-            return planType.GetString();
-        }
-
-        foreach (JsonProperty property in element.EnumerateObject())
-        {
-            string? nested = FindPlanType(property.Value);
-            if (!string.IsNullOrWhiteSpace(nested))
-            {
-                return nested;
-            }
-        }
-
-        return null;
-    }
+    private static string? ReadPlanType(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object
+        && element.TryGetProperty("planType", out JsonElement plan)
+        && plan.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(plan.GetString())
+            ? plan.GetString() : null;
 }

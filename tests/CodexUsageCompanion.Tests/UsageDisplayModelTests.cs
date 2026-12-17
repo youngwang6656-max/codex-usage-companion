@@ -11,6 +11,57 @@ public sealed class UsageDisplayModelTests
         "China",
         "China");
 
+    [Theory]
+    [InlineData("pro")]
+    [InlineData("prolite")]
+    [InlineData("pro_lite")]
+    public void PrimaryWeeklyOnly_UsesShortProNameAndSingleProgress(string plan)
+    {
+        var result = Protocol.CodexProtocolParser.ParseRateLimits($$"""
+            {
+              "rateLimits": {
+                "planType": "{{plan}}",
+                "primary": {"windowDurationMins":10080,"usedPercent":17},
+                "secondary": null
+              }
+            }
+            """);
+        var snapshot = UsageProjection.Create(result.PlanType, result.Windows, null, DateTimeOffset.UtcNow);
+        var model = UsageDisplayModel.FromSnapshot(snapshot, China);
+
+        Assert.Equal("Codex · Pro", model.AccountText);
+        Assert.Equal("Pro", model.PlanText);
+        Assert.Equal("83%", model.WeeklyPercentText);
+        Assert.False(model.IsFiveHourProgressKnown);
+    }
+
+    [Theory]
+    [InlineData("pro", false)]
+    [InlineData("prolite", false)]
+    [InlineData("pro_max", false)]
+    [InlineData("plus", true)]
+    [InlineData("free", true)]
+    [InlineData("go", true)]
+    [InlineData("self_serve_business_prolite", true)]
+    [InlineData("enterprise", true)]
+    [InlineData("edu_pro", true)]
+    [InlineData("unknown", true)]
+    public void FiveHourDisplay_DependsOnPersonalPlanAndActualWindow(string plan, bool visible)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var snapshot = UsageProjection.Create(plan,
+            [new(42, null, 10080), new(100, now.ToUnixTimeSeconds(), 300)], null, now);
+        var model = UsageDisplayModel.FromSnapshot(snapshot, China);
+
+        Assert.Equal(0, snapshot.FiveHourLimit.RemainingPercent);
+        Assert.Equal(visible, model.IsFiveHourProgressKnown);
+        Assert.Equal(visible ? "0%" : "—", model.FiveHourPercentText);
+        Assert.Equal(visible, model.FiveHourResetText != "—");
+        Assert.True(model.IsWeeklyProgressKnown);
+        Assert.False(UsageDisplayModel.FromSnapshot(
+            snapshot with { FiveHourLimit = UsageLimitSnapshot.Unknown }, China).IsFiveHourProgressKnown);
+    }
+
     [Fact]
     public void FromSnapshot_FormatsApprovedSingleLineCopy()
     {
@@ -40,7 +91,7 @@ public sealed class UsageDisplayModelTests
         Assert.Equal("14:30", model.FiveHourResetText);
         Assert.Equal(82, model.FiveHourProgressValue);
         Assert.True(model.IsFiveHourProgressKnown);
-        Assert.Equal("可用重置 1次", model.ResetCreditsText);
+        Assert.Equal("可恢复 1 次", model.ResetCreditsText);
     }
 
     [Theory]
@@ -99,8 +150,8 @@ public sealed class UsageDisplayModelTests
             basis with { AvailableResetCount = null },
             China);
 
-        Assert.Equal("可用重置 0次", zero.ResetCreditsText);
-        Assert.Equal("可用重置 —", unknown.ResetCreditsText);
+        Assert.Equal("可恢复 0 次", zero.ResetCreditsText);
+        Assert.Equal("可恢复 —", unknown.ResetCreditsText);
     }
 
     [Theory]
@@ -124,7 +175,7 @@ public sealed class UsageDisplayModelTests
         Assert.Equal("—", model.WeeklyResetTimeText);
         Assert.Equal("—", model.FiveHourPercentText);
         Assert.Equal("—", model.FiveHourResetText);
-        Assert.Equal("可用重置 —", model.ResetCreditsText);
+        Assert.Equal("可恢复 —", model.ResetCreditsText);
         Assert.False(model.IsWeeklyProgressKnown);
         Assert.False(model.IsWeeklyResetKnown);
         Assert.False(model.IsFiveHourProgressKnown);

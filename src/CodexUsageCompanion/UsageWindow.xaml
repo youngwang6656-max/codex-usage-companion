@@ -8,7 +8,7 @@
         WindowStyle="None"
         ResizeMode="NoResize"
         AllowsTransparency="False"
-        Background="#171719"
+        Background="{StaticResource PanelBrush}"
         ShowInTaskbar="False"
         ShowActivated="False"
         Topmost="False"
@@ -19,9 +19,23 @@
         SnapsToDevicePixels="True"
         UseLayoutRounding="True">
     <Window.Resources>
+        <Style x:Key="ReadingGroupStyle" TargetType="{x:Type StackPanel}">
+            <Setter Property="Orientation" Value="Horizontal" />
+            <Setter Property="Height" Value="22" />
+        </Style>
+        <Style x:Key="ReadingTextStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="PercentStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource ReadingTextStyle}">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+        </Style>
         <Style x:Key="IconButtonStyle" TargetType="{x:Type Button}">
-            <Setter Property="Width" Value="28" />
-            <Setter Property="Height" Value="28" />
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="40" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
             <Setter Property="BorderThickness" Value="0" />
@@ -41,6 +55,9 @@
                                 <Setter TargetName="Chrome" Property="Background" Value="#252528" />
                                 <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.55" />
+                            </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Chrome" Property="Background" Value="#303034" />
                             </Trigger>
@@ -55,100 +72,86 @@
             BorderThickness="1"
             CornerRadius="13"
             ClipToBounds="True">
-        <Grid x:Name="ContentGrid" Margin="16,0,18,0" ClipToBounds="True">
+        <Grid x:Name="ContentGrid" Margin="16,0,15,0" ClipToBounds="True">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0"
-                        Orientation="Horizontal"
-                        VerticalAlignment="Center"
-                        HorizontalAlignment="Left">
-                <TextBlock x:Name="CodexText"
-                           Text="Codex"
-                           FontWeight="SemiBold"
-                           Foreground="{StaticResource PrimaryTextBrush}"
-                           VerticalAlignment="Center" />
-                <TextBlock x:Name="PlanText"
-                           Foreground="{StaticResource SecondaryTextBrush}"
-                           Margin="4,0,0,0"
-                           VerticalAlignment="Center" />
-                <Grid x:Name="SyncHitTarget" Width="19" Height="24"
-                      Background="Transparent" Margin="8,0,1,0" VerticalAlignment="Center">
-                    <Ellipse x:Name="SyncDot" Width="7" Height="7"
-                             Fill="{StaticResource InactiveBrush}" />
-                </Grid>
-                <TextBlock x:Name="StatusText"
-                           Foreground="{StaticResource SecondaryTextBrush}"
-                           VerticalAlignment="Center" />
-                <TextBlock Text="1周"
-                           FontWeight="SemiBold"
-                           Foreground="{StaticResource PrimaryTextBrush}"
-                           Margin="22,0,0,0"
-                           VerticalAlignment="Center" />
-                <TextBlock x:Name="WeeklyPercentText"
-                           Foreground="{StaticResource PrimaryTextBrush}"
-                           Margin="7,0,0,0"
-                           VerticalAlignment="Center" />
-                <local:ResetTimeHoverText x:Name="WeeklyResetPresenter"
-                                          Foreground="{StaticResource SecondaryTextBrush}"
-                                          Margin="7,0,0,0"
-                                          VerticalAlignment="Center" />
-                <TextBlock Text="5小时"
-                           FontWeight="SemiBold"
-                           Foreground="{StaticResource PrimaryTextBrush}"
-                           Margin="17,0,0,0"
-                           VerticalAlignment="Center" />
-                <TextBlock x:Name="FiveHourPercentText"
-                           Foreground="{StaticResource PrimaryTextBrush}"
-                           Margin="7,0,0,0"
-                           VerticalAlignment="Center" />
-                <TextBlock x:Name="FiveHourResetText"
-                           Foreground="{StaticResource SecondaryTextBrush}"
-                           Margin="7,0,0,0"
-                           VerticalAlignment="Center" />
-                <Grid x:Name="CapsuleHitTarget" Width="132" Height="24" Background="Transparent"
-                      Margin="12,0,0,0" VerticalAlignment="Center">
-                <Grid x:Name="UsageProgressBar"
-                      Width="132"
-                      Height="11"
-                      VerticalAlignment="Center"
-                      SnapsToDevicePixels="True"
-                      ClipToBounds="True"
-                      IsHitTestVisible="False">
-                    <Path Fill="#29292E">
-                        <Path.Data>
-                            <RectangleGeometry Rect="0.75,0.75,130.5,9.5"
-                                               RadiusX="4.75"
-                                               RadiusY="4.75" />
-                        </Path.Data>
-                    </Path>
-                    <Path x:Name="WeeklyProgressFill"
-                          Fill="{StaticResource ProgressBrush}" />
-                    <Path x:Name="FiveHourProgressShade"
-                          Fill="#8D8D94"
-                          Opacity="0.34" />
-                    <Path x:Name="UsageProgressChrome"
-                          Stroke="#F1F1F4"
-                          Opacity="0.76"
-                          StrokeThickness="1.5"
-                          StrokeStartLineCap="Flat"
-                          StrokeEndLineCap="Flat" />
-                </Grid>
-                </Grid>
-                <TextBlock x:Name="RemainingCreditsText"
-                           Foreground="{StaticResource SecondaryTextBrush}"
-                           Margin="22,0,0,0"
-                           VerticalAlignment="Center" />
-                <TextBlock x:Name="ResetCreditsText"
-                           Foreground="{StaticResource SecondaryTextBrush}"
-                           Margin="22,0,0,0"
-                           VerticalAlignment="Center" />
-            </StackPanel>
+            <Grid x:Name="ReadingViewport" Grid.Column="0" ClipToBounds="True">
+                <Viewbox Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Center"
+                         HorizontalAlignment="Left">
+                    <local:UsageReadingPanel x:Name="ReadingPanel"
+                                             ViewportWidth="{Binding ActualWidth, ElementName=ReadingViewport}"
+                                             Typography.NumeralAlignment="Tabular">
+                        <StackPanel x:Name="AccountGroup" Style="{StaticResource ReadingGroupStyle}">
+                            <TextBlock x:Name="CodexText" Text="Codex" FontWeight="SemiBold"
+                                       Style="{StaticResource ReadingTextStyle}"
+                                       Foreground="{StaticResource PrimaryTextBrush}" />
+                            <TextBlock x:Name="PlanSeparator" Text="·" Margin="4,0"
+                                       Style="{StaticResource ReadingTextStyle}" />
+                            <TextBlock x:Name="PlanText" Style="{StaticResource ReadingTextStyle}" />
+                            <Grid x:Name="SyncHitTarget" Width="22" Height="22" Background="Transparent">
+                                <Ellipse x:Name="SyncDot" Width="7" Height="7"
+                                         Fill="{StaticResource InactiveBrush}" />
+                            </Grid>
+                            <TextBlock x:Name="StatusText" Style="{StaticResource ReadingTextStyle}" FontSize="13"
+                                       AutomationProperties.LiveSetting="Polite" />
+                        </StackPanel>
+                        <StackPanel x:Name="WeeklyGroup" Style="{StaticResource ReadingGroupStyle}">
+                            <TextBlock x:Name="WeeklyLabel" Text="每周" Style="{StaticResource ReadingTextStyle}"
+                                       Foreground="{StaticResource PrimaryTextBrush}" />
+                            <TextBlock x:Name="WeeklyPercentText" Style="{StaticResource PercentStyle}" />
+                            <local:ResetTimeHoverText x:Name="WeeklyResetPresenter"
+                                                      Foreground="{StaticResource SecondaryTextBrush}"
+                                                      Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel x:Name="FiveHourGroup" Style="{StaticResource ReadingGroupStyle}">
+                            <TextBlock x:Name="FiveHourLabel" Text="5 小时" Style="{StaticResource ReadingTextStyle}"
+                                       Foreground="{StaticResource PrimaryTextBrush}" />
+                            <TextBlock x:Name="FiveHourPercentText" Style="{StaticResource PercentStyle}" />
+                            <TextBlock x:Name="FiveHourResetText" Margin="8,0,0,0"
+                                       Style="{StaticResource ReadingTextStyle}" />
+                        </StackPanel>
+                        <Grid x:Name="CapsuleHitTarget" Width="132" Height="22" Background="Transparent">
+                            <Grid x:Name="UsageProgressBar"
+                                  Width="132"
+                                  Height="11"
+                                  VerticalAlignment="Center"
+                                  SnapsToDevicePixels="True"
+                                  ClipToBounds="True"
+                                  IsHitTestVisible="False">
+                                <Path x:Name="UsageTrack" Fill="{StaticResource CapsuleTrackBrush}">
+                                    <Path.Data>
+                                        <RectangleGeometry Rect="0.75,0.75,130.5,9.5"
+                                                           RadiusX="4.75"
+                                                           RadiusY="4.75" />
+                                    </Path.Data>
+                                </Path>
+                                <Path x:Name="WeeklyProgressFill"
+                                      Fill="{StaticResource ProgressBrush}" />
+                                <Path x:Name="FiveHourProgressShade"
+                                      Fill="{StaticResource ProgressShadeBrush}"
+                                      Opacity="0.34" />
+                                <Path x:Name="UsageProgressChrome"
+                                      Stroke="{StaticResource ProgressChromeBrush}"
+                                      Opacity="0.76"
+                                      StrokeThickness="1.5"
+                                      StrokeStartLineCap="Flat"
+                                      StrokeEndLineCap="Flat" />
+                            </Grid>
+                        </Grid>
+                        <TextBlock x:Name="RemainingCreditsText" Style="{StaticResource ReadingTextStyle}" />
+                        <TextBlock x:Name="ResetCreditsText" Style="{StaticResource ReadingTextStyle}"
+                                   ToolTip="可提前恢复额度的次数" />
+                        <TextBlock x:Name="NoUsageText" Text="暂无用量数据"
+                                   Style="{StaticResource ReadingTextStyle}" />
+                    </local:UsageReadingPanel>
+                </Viewbox>
+            </Grid>
             <StackPanel x:Name="ActionPanel"
                         Grid.Column="1"
                         Orientation="Horizontal"
-                        Margin="10,0,0,0"
+                        Margin="6,0,0,0"
                         VerticalAlignment="Center">
                 <Button x:Name="RefreshButton"
                         Style="{StaticResource IconButtonStyle}"
@@ -167,7 +170,6 @@
                 </Button>
                 <Button x:Name="VisibilityButton"
                         Style="{StaticResource IconButtonStyle}"
-                        Margin="4,0,0,0"
                         AutomationProperties.Name="收起 Codex 用量组件"
                         Click="OnVisibilityClicked"
                         ToolTip="收起组件">

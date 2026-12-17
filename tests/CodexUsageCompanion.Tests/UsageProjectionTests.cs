@@ -44,8 +44,18 @@ public sealed class UsageProjectionTests
     [Theory]
     [InlineData("plus", "Plus")]
     [InlineData("pro", "Pro")]
+    [InlineData(" ProLite ", "Pro Lite")]
+    [InlineData("pro_lite", "Pro Lite")]
+    [InlineData("promax", "Pro Max")]
+    [InlineData("pro_max", "Pro Max")]
     [InlineData("team", "Team")]
     [InlineData("self_serve_business", "Business")]
+    [InlineData("self_serve_business_prolite", "Business")]
+    [InlineData("self_serve_business_usage_based", "Business")]
+    [InlineData("ent26", "Enterprise")]
+    [InlineData("enterprise_cbp_automation", "Enterprise")]
+    [InlineData("edu_plus", "Edu Plus")]
+    [InlineData("edu_pro", "Edu Pro")]
     [InlineData("unknown", null)]
     [InlineData(null, null)]
     public void Create_MapsPlanWithoutHardCodingMembership(string? planType, string? expected)
@@ -53,6 +63,16 @@ public sealed class UsageProjectionTests
         UsageSnapshot snapshot = UsageProjection.Create(planType, [], availableResetCount: null, Now);
 
         Assert.Equal(expected, snapshot.PlanLabel);
+    }
+
+    [Fact]
+    public void Create_DoesNotCallAMonthlyWindowWeekly()
+    {
+        var snapshot = UsageProjection.Create("prolite",
+            [new(40, null, 10080), new(10, null, 43200)], null, Now);
+
+        Assert.Equal(60, snapshot.RemainingPercent);
+        Assert.Null(UsageProjection.Create("plus", [new(10, null, 43200)], null, Now).RemainingPercent);
     }
 
     [Fact]

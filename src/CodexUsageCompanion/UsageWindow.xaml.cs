@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Interop;
 using System.Windows.Media;
 using CodexUsageCompanion.Usage;
@@ -23,10 +24,13 @@ public partial class UsageWindow : Window
     private int _regionHeight = -1;
     private int _regionVisibleHeight = -1;
     private readonly EasterEggCoordinator _easterEggs;
+    private UsageDisplayModel? _display;
+    private (bool Narrow, bool Compact, bool ShortBalance)? _density;
 
     public UsageWindow()
     {
         InitializeComponent();
+        ReadingViewport.SizeChanged += (_, _) => ApplyReadingDensity();
         _easterEggs = new EasterEggCoordinator(this, SyncHitTarget, SyncDot, CapsuleHitTarget, UsageProgressBar);
         SourceInitialized += OnSourceInitialized;
         IsVisibleChanged += (_, _) => { if (!IsVisible) _easterEggs.Cancel(); };
@@ -43,33 +47,94 @@ public partial class UsageWindow : Window
     {
         TimeZoneInfo chinaTime = TryGetChinaTimeZone();
         UsageDisplayModel display = UsageDisplayModel.FromSnapshot(snapshot, chinaTime);
+        _display = display;
+        _density = null;
 
-        PlanText.Text = snapshot.PlanLabel is null ? string.Empty : $"· {snapshot.PlanLabel}";
+        bool weekly = display.IsWeeklyProgressKnown;
+        bool fiveHour = display.IsFiveHourProgressKnown;
+        bool hasCredits = snapshot.Credits is { Unlimited: true } or { Balance: not null };
+        bool hasResets = snapshot.AvailableResetCount.HasValue;
+
+        PlanText.Text = display.PlanText ?? string.Empty;
+        PlanText.Visibility = VisibleIf(display.PlanText is not null);
+        AutomationProperties.SetName(AccountGroup, display.AccountText);
         StatusText.Text = display.StatusText;
+        SyncHitTarget.ToolTip = display.StatusText;
+        AutomationProperties.SetName(SyncHitTarget, display.StatusText);
+        RefreshButton.IsEnabled = snapshot.State != SyncState.Syncing || weekly || fiveHour || hasCredits || hasResets;
+        WeeklyGroup.Visibility = VisibleIf(weekly);
         WeeklyPercentText.Text = display.WeeklyPercentText;
         WeeklyResetPresenter.ApplyDisplay(display);
+        WeeklyResetPresenter.Visibility = VisibleIf(display.IsWeeklyResetKnown);
+        AutomationProperties.SetName(WeeklyResetPresenter,
+            $"周额度恢复时间 {display.WeeklyResetText} {display.WeeklyResetTimeText}");
+        FiveHourGroup.Visibility = VisibleIf(fiveHour);
         FiveHourPercentText.Text = display.FiveHourPercentText;
         FiveHourResetText.Text = display.FiveHourResetText;
+        FiveHourResetText.Visibility = VisibleIf(snapshot.FiveHourLimit.ResetsAt.HasValue && fiveHour);
+        ResetCreditsText.Visibility = VisibleIf(hasResets);
         ResetCreditsText.Text = display.ResetCreditsText;
-        RemainingCreditsText.Text = display.RemainingCreditsText;
+        RemainingCreditsText.Visibility = VisibleIf(hasCredits);
+        ApplyReadingDensity();
+        NoUsageText.Visibility = VisibleIf(display.IsSynced && !weekly && !fiveHour && !hasCredits && !hasResets);
         SyncDot.Fill = (Brush)FindResource(display.IsSynced ? "SyncedBrush" : "InactiveBrush");
 
-        UsageProgressGeometry geometry = UsageProgressGeometry.Create(
-            display.IsWeeklyProgressKnown ? (int)display.WeeklyProgressValue : null,
-            display.IsFiveHourProgressKnown ? (int)display.FiveHourProgressValue : null);
+        ApplyProgress(display);
+    }
+
+    private void ApplyProgress(UsageDisplayModel display)
+    {
+        bool weekly = display.IsWeeklyProgressKnown;
+        bool fiveHour = display.IsFiveHourProgressKnown;
+        bool dual = weekly && fiveHour;
+        CapsuleHitTarget.Visibility = VisibleIf(weekly || fiveHour);
+        CapsuleHitTarget.ToolTip = (weekly, fiveHour) switch
+        {
+            (true, true) => $"每周剩余 {display.WeeklyPercentText}，5 小时剩余 {display.FiveHourPercentText}",
+            (true, false) => $"每周剩余 {display.WeeklyPercentText}",
+            (false, true) => $"5 小时剩余 {display.FiveHourPercentText}",
+            _ => null,
+        };
+        // A single window uses the full-contrast fill, even if only the short window exists.
+        int? primary = weekly ? (int)display.WeeklyProgressValue
+            : fiveHour ? (int)display.FiveHourProgressValue : null;
+        int? secondary = dual ? (int)display.FiveHourProgressValue : null;
+        UsageProgressGeometry geometry = UsageProgressGeometry.Create(primary, secondary);
+        FiveHourProgressShade.Visibility = VisibleIf(dual);
         WeeklyProgressFill.Data = UsageProgressGeometryFactory.CreateFillGeometry(
             geometry,
             geometry.WeeklyEndpointX);
-        FiveHourProgressShade.Data = UsageProgressGeometryFactory.CreateFillGeometry(
-            geometry,
-            geometry.FiveHourEndpointX);
+        FiveHourProgressShade.Data = dual
+            ? UsageProgressGeometryFactory.CreateFillGeometry(geometry, geometry.FiveHourEndpointX)
+            : Geometry.Empty;
         UsageProgressChrome.Data = UsageProgressGeometryFactory.CreateProgressChromeGeometry(geometry);
         UsageProgressChrome.Clip = UsageProgressGeometryFactory.CreateChromeClipGeometry(geometry);
-        _easterEggs.UpdateData(display.IsSynced,
-            display.IsWeeklyProgressKnown || display.IsFiveHourProgressKnown,
-            display.IsWeeklyProgressKnown ? display.WeeklyProgressValue / 100 : 0,
-            display.IsFiveHourProgressKnown ? display.FiveHourProgressValue / 100 : 0);
+        _easterEggs.UpdateData(display.IsSynced, primary.HasValue, (primary ?? 0) / 100d, secondary / 100d);
     }
+
+    private void ApplyReadingDensity()
+    {
+        if (_display is not { } display) return;
+        bool dual = display.IsWeeklyProgressKnown && display.IsFiveHourProgressKnown;
+        bool narrow = ReadingViewport.ActualWidth < 320;
+        bool compact = narrow || (dual && ReadingViewport.ActualWidth < 410);
+        bool shortBalance = ReadingViewport.ActualWidth < (dual ? 840 : 580);
+        if (_density == (narrow, compact, shortBalance)) return;
+        _density = (narrow, compact, shortBalance);
+        CodexText.Visibility = VisibleIf(!compact || display.PlanText is null);
+        PlanSeparator.Visibility = VisibleIf(!compact && display.PlanText is not null);
+        PlanText.Foreground = (Brush)FindResource(compact ? "PrimaryTextBrush" : "SecondaryTextBrush");
+        StatusText.Visibility = VisibleIf(!compact || !display.IsSynced);
+        WeeklyLabel.Text = dual || narrow ? "每周" : "每周剩余";
+        FiveHourLabel.Text = narrow ? "5h" : dual ? "5 小时" : "5 小时剩余";
+        RemainingCreditsText.Text = shortBalance ? display.CompactCreditsText : display.RemainingCreditsText;
+
+        // A label can shrink while a subscription change and a resize share the same layout pass.
+        WeeklyGroup.InvalidateMeasure();
+        FiveHourGroup.InvalidateMeasure();
+    }
+
+    private static Visibility VisibleIf(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
 
     public void CancelEasterEggs() => _easterEggs.Cancel();
 

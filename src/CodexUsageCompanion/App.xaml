@@ -9,6 +9,9 @@
         <SolidColorBrush x:Key="SecondaryTextBrush" Color="#9B9BA1" />
         <SolidColorBrush x:Key="TrackBrush" Color="#343439" />
         <SolidColorBrush x:Key="ProgressBrush" Color="#B8B8BE" />
+        <SolidColorBrush x:Key="CapsuleTrackBrush" Color="#29292E" />
+        <SolidColorBrush x:Key="ProgressShadeBrush" Color="#8D8D94" />
+        <SolidColorBrush x:Key="ProgressChromeBrush" Color="#F1F1F4" />
         <SolidColorBrush x:Key="SyncedBrush" Color="#70D89A" />
         <SolidColorBrush x:Key="InactiveBrush" Color="#68686E" />
     </Application.Resources>

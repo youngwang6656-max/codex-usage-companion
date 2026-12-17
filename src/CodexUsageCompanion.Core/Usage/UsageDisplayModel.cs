@@ -16,19 +16,23 @@ public sealed record UsageDisplayModel(
     bool IsFiveHourProgressKnown,
     string ResetCreditsText)
 {
+    public string? PlanText { get; init; }
     public string WeeklyResetTimeText { get; init; } = "—";
 
     public bool IsWeeklyResetKnown { get; init; }
-    public string RemainingCreditsText { get; init; } = "剩余额度：—";
+    private string BalanceText { get; init; } = "—";
+    public string RemainingCreditsText => $"剩余额度：{BalanceText}";
+    public string CompactCreditsText => $"余额 {BalanceText}";
 
     public static UsageDisplayModel FromSnapshot(UsageSnapshot snapshot, TimeZoneInfo timeZone)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(timeZone);
 
-        string accountText = snapshot.PlanLabel is null
-            ? "Codex"
-            : $"Codex · {snapshot.PlanLabel}";
+        // Keep distinct subscription identifiers in the sync layer, use a short public name here.
+        string? planText = string.Equals(snapshot.PlanLabel, "Pro Lite", StringComparison.OrdinalIgnoreCase)
+            ? "Pro" : snapshot.PlanLabel;
+        string accountText = planText is null ? "Codex" : $"Codex · {planText}";
         string statusText = snapshot.State switch
         {
             SyncState.Synced => "已同步",
@@ -38,10 +42,11 @@ public sealed record UsageDisplayModel(
             _ => "未同步",
         };
         UsageLimitSnapshot weekly = snapshot.WeeklyLimit;
-        UsageLimitSnapshot fiveHour = snapshot.FiveHourLimit;
-        string resetCreditsText = snapshot.AvailableResetCount is int credits
-            ? $"可用重置 {credits}次"
-            : "可用重置 —";
+        // Personal Pro defaults to a weekly view. Preserve any reported short window in the snapshot.
+        UsageLimitSnapshot fiveHour = planText is "Pro" or "Pro Max"
+            ? UsageLimitSnapshot.Unknown
+            : snapshot.FiveHourLimit;
+        string resetCount = snapshot.AvailableResetCount is int credits ? $"{credits} 次" : "—";
 
         return new UsageDisplayModel(
             accountText,
@@ -55,11 +60,12 @@ public sealed record UsageDisplayModel(
             FormatFiveHourReset(fiveHour.ResetsAt, timeZone),
             fiveHour.RemainingPercent ?? 0,
             fiveHour.RemainingPercent is not null,
-            resetCreditsText)
+            $"可恢复 {resetCount}")
         {
+            PlanText = planText,
             WeeklyResetTimeText = FormatFiveHourReset(weekly.ResetsAt, timeZone),
             IsWeeklyResetKnown = weekly.ResetsAt is not null,
-            RemainingCreditsText = "剩余额度：" + FormatCredits(snapshot.Credits),
+            BalanceText = FormatCredits(snapshot.Credits),
         };
     }
 

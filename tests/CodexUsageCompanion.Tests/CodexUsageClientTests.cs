@@ -129,6 +129,110 @@ public sealed class CodexUsageClientTests
     }
 
     [Fact]
+    public async Task Refresh_UsesCurrentAccountWhenUsagePlanIsUnknownAndForgetsOldNotification()
+    {
+        var session = new FakeSession();
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromHours(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        session.NotifyAccountUpdated("prolite");
+        Assert.Equal("Pro Lite", client.CurrentSnapshot.PlanLabel);
+
+        session.RateLimitsJson = FakeSession.RateLimitsJsonFor(30, "unknown");
+        await client.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("Plus", client.CurrentSnapshot.PlanLabel);
+        session.RateLimitsJson = FakeSession.RateLimitsJsonFor(30);
+        await client.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("Plus", client.CurrentSnapshot.PlanLabel);
+    }
+
+    [Fact]
+    public async Task NewPlanInSparseUpdate_ClearsUnrelatedValuesAndIgnoresOtherBuckets()
+    {
+        var session = new FakeSession();
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromHours(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        session.NotifyRateLimitsUpdated("""{"rateLimits":{"limitId":"other","planType":"free","primary":{"usedPercent":100}}}""");
+        Assert.Equal("Plus", client.CurrentSnapshot.PlanLabel);
+        session.NotifyRateLimitsUpdated("""{"rateLimits":{"planType":"prolite","primary":{"usedPercent":15,"windowDurationMins":10080}}}""");
+        Assert.Equal("Pro Lite", client.CurrentSnapshot.PlanLabel);
+        Assert.Equal(85, client.CurrentSnapshot.RemainingPercent);
+        Assert.Null(client.CurrentSnapshot.ResetsAt);
+        Assert.Null(client.CurrentSnapshot.AvailableResetCount);
+        Assert.Null(client.CurrentSnapshot.FiveHourLimit.RemainingPercent);
+        session.NotifyRateLimitsUpdated("""{"rateLimits":{"planType":"plus","credits":{"balance":"230"}}}""");
+        Assert.Null(client.CurrentSnapshot.RemainingPercent);
+        Assert.Null(client.CurrentSnapshot.FiveHourLimit.RemainingPercent);
+    }
+
+    [Fact]
+    public async Task SparsePrimary_UsesLastConfirmedWeeklyPeriodUntilAccountChanges()
+    {
+        var session = new FakeSession
+        {
+            RateLimitsJson = """{"rateLimits":{"planType":"prolite","primary":{"usedPercent":12,"windowDurationMins":10080}}}""",
+        };
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromHours(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        session.NotifyRateLimitsUpdated("""{"rateLimits":{"credits":{"balance":"42"}}}""");
+        session.NotifyRateLimitsUpdated("""{"rateLimits":{"primary":{"usedPercent":39}}}""");
+        Assert.Equal(61, client.CurrentSnapshot.RemainingPercent);
+        Assert.Null(client.CurrentSnapshot.FiveHourLimit.RemainingPercent);
+        session.NotifyRateLimitsUpdated("""{"rateLimits":{"planType":"plus","primary":{"usedPercent":60}}}""");
+        Assert.Null(client.CurrentSnapshot.RemainingPercent);
+        Assert.Equal(40, client.CurrentSnapshot.FiveHourLimit.RemainingPercent);
+        Assert.Null(client.CurrentSnapshot.Credits);
+    }
+
+    [Fact]
+    public async Task FailedUsageRead_WithNewAccountPlan_KeepsPlanOnly()
+    {
+        var session = new FakeSession();
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromHours(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        session.AccountJson = """{"account":{"type":"chatgpt","planType":"prolite"}}""";
+        session.RateLimitsJson = "invalid";
+        await client.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(SyncState.Offline, client.CurrentSnapshot.State);
+        Assert.Equal("Pro Lite", client.CurrentSnapshot.PlanLabel);
+        Assert.Null(client.CurrentSnapshot.FiveHourLimit.RemainingPercent);
+        Assert.Null(client.CurrentSnapshot.RemainingPercent);
+    }
+
+    [Fact]
+    public async Task AccountChange_RefreshesWindowsWithoutWaitingForPoll()
+    {
+        var session = new FakeSession();
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromHours(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        session.RateLimitsJson = """{"rateLimits":{"primary":{"usedPercent":15,"windowDurationMins":10080}}}""";
+        session.NotifyAccountUpdated("prolite");
+        Assert.Equal("Pro Lite", client.CurrentSnapshot.PlanLabel);
+        Assert.Equal(85, client.CurrentSnapshot.RemainingPercent);
+        Assert.Null(client.CurrentSnapshot.FiveHourLimit.RemainingPercent);
+        session.RateLimitsJson = FakeSession.RateLimitsJsonFor(22);
+        session.NotifyAccountUpdated("plus");
+        Assert.Equal("Plus", client.CurrentSnapshot.PlanLabel);
+        Assert.Equal(80, client.CurrentSnapshot.FiveHourLimit.RemainingPercent);
+    }
+
+    [Fact]
+    public async Task SignOutDuringRefresh_DoesNotRestorePreviousUsage()
+    {
+        var session = new FakeSession();
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromHours(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        session.PendingLimits = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task refresh = client.RefreshAsync(TestContext.Current.CancellationToken);
+        session.NotifyAccountUpdated(null);
+        session.PendingLimits.SetResult(FakeSession.RateLimitsJsonFor(10, "pro"));
+        await refresh;
+        session.NotifyRateLimitsUpdated(FakeSession.FiveHourOnlyNotificationJsonFor(90));
+        Assert.Equal(SyncState.AuthenticationRequired, client.CurrentSnapshot.State);
+        Assert.Null(client.CurrentSnapshot.PlanLabel);
+        Assert.Null(client.CurrentSnapshot.FiveHourLimit.RemainingPercent);
+    }
+
+    [Fact]
     public async Task AccountUpdatedWithNoPlan_ClearsStaleDataAsAuthenticationRequired()
     {
         var session = new FakeSession();
@@ -183,6 +287,8 @@ public sealed class CodexUsageClientTests
 
         public string RateLimitsJson { get; set; } = RateLimitsJsonFor(54);
 
+        public TaskCompletionSource<string>? PendingLimits { get; set; }
+
         public Task StartAsync(CancellationToken cancellationToken)
         {
             Started = true;
@@ -198,7 +304,7 @@ public sealed class CodexUsageClientTests
         public Task<string> ReadRateLimitsAsync(CancellationToken cancellationToken)
         {
             RateLimitReads++;
-            return Task.FromResult(RateLimitsJson);
+            return PendingLimits?.Task ?? Task.FromResult(RateLimitsJson);
         }
 
         public void NotifyRateLimitsUpdated(string notificationJson) =>
