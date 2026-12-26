@@ -42,7 +42,7 @@ public sealed class CodexAppServerProtocolSession : ICodexAppServerSession
             {
                 name = "codex-usage-companion",
                 title = "Codex Usage Companion",
-                version = "1.0.0",
+                version = typeof(CodexAppServerProtocolSession).Assembly.GetName().Version!.ToString(3),
             },
             capabilities = new
             {
@@ -106,8 +106,9 @@ public sealed class CodexAppServerProtocolSession : ICodexAppServerSession
         }
         else if (string.Equals(notification.Method, "account/updated", StringComparison.Ordinal))
         {
-            string? planType = CodexProtocolParser.ParseAccountUpdated(
-                notification.Params?.GetRawText());
+            string? planType;
+            try { planType = CodexProtocolParser.ParseAccountUpdated(notification.Params?.GetRawText()); }
+            catch (ProtocolException) { return; } // Leave the connection open for the next account/read.
             AccountUpdated?.Invoke(this, planType);
         }
     }

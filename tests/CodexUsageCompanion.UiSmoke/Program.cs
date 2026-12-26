@@ -15,12 +15,18 @@ using CodexUsageCompanion.Protocol;
 using CodexUsageCompanion.Usage;
 using CodexUsageCompanion.Windows;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     private static int Main(string[] args)
     {
         if (args.Contains("--live-plan")) return CheckLivePlanAsync().GetAwaiter().GetResult();
+        if (args is ["--background"]) return RunSetupPeerAsync().GetAwaiter().GetResult();
+        // Simulate closing the maintenance window without changing any user data.
+        if (args is ["--manage"] or ["--uninstall"]) return 0;
+        if (args is ["--live-desktop"]) return CheckLiveDesktop();
+        if (args is ["--installation-cycle", string peer, string package])
+            return TestWindowsInstallation(peer, package);
         string root = args[0];
         string output = args[1];
         Directory.CreateDirectory(output);
@@ -41,6 +47,7 @@ internal static class Program
         try
         {
             TestOriginalPalette(owner);
+            TestSetupWindow(output, foreground);
             TestCollapsedToggleFollow(owner, foreground);
             TestReadingLayout(owner, output);
             TestPlanChanges(owner, output);
@@ -196,6 +203,9 @@ internal static class Program
             ("empty", empty, false, false),
             ("login", empty with { State = SyncState.AuthenticationRequired }, false, false),
             ("offline", empty with { State = SyncState.Offline }, false, false),
+            ("cli-missing", empty with { State = SyncState.Offline, Problem = SyncProblem.CliMissing }, false, false),
+            ("cli-start", empty with { State = SyncState.Offline, Problem = SyncProblem.CliStart }, false, false),
+            ("service", empty with { State = SyncState.Offline, Problem = SyncProblem.Service }, false, false),
             ("syncing", empty with { State = SyncState.Syncing }, false, false),
             ("business", weekly with { PlanLabel = "Enterprise", RemainingPercent = 100,
                 FiveHourLimit = new(100, now), Credits = new("1234567.88", false) }, true, true),

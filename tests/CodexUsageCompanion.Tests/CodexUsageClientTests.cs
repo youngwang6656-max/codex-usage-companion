@@ -266,6 +266,34 @@ public sealed class CodexUsageClientTests
         Assert.Null(client.CurrentSnapshot.Credits?.Balance);
     }
 
+    [Fact]
+    public async Task StartupFailureIsNotOverwrittenByAnAccountRead()
+    {
+        var session = new FakeSession { StartError = new System.ComponentModel.Win32Exception(5) };
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromHours(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(0, session.AccountReads);
+        Assert.Equal(SyncProblem.CliStart, client.CurrentSnapshot.Problem);
+        session.StartError = null;
+        await client.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(SyncState.Synced, client.CurrentSnapshot.State);
+        Assert.Equal(SyncProblem.None, client.CurrentSnapshot.Problem);
+    }
+
+    [Theory]
+    [InlineData("{}", SyncProblem.Service)]
+    [InlineData("{\"account\":null,\"requiresOpenaiAuth\":false}", SyncProblem.Service)]
+    [InlineData("{\"account\":null}", SyncProblem.None)]
+    public async Task OnlyExplicitMissingAccountRequiresSignIn(string json, SyncProblem problem)
+    {
+        var session = new FakeSession { AccountJson = json };
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromHours(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(problem, client.CurrentSnapshot.Problem);
+        Assert.Equal(problem == SyncProblem.None ? SyncState.AuthenticationRequired : SyncState.Offline,
+            client.CurrentSnapshot.State);
+    }
+
     private sealed class FixedClock(DateTimeOffset now) : IClock
     {
         public DateTimeOffset Now { get; } = now;
@@ -278,6 +306,7 @@ public sealed class CodexUsageClientTests
         public event EventHandler<string?>? AccountUpdated;
 
         public bool Started { get; private set; }
+        public Exception? StartError { get; set; }
 
         public int AccountReads { get; private set; }
 
@@ -291,6 +320,7 @@ public sealed class CodexUsageClientTests
 
         public Task StartAsync(CancellationToken cancellationToken)
         {
+            if (StartError is not null) throw StartError;
             Started = true;
             return Task.CompletedTask;
         }

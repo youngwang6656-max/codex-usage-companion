@@ -6,6 +6,24 @@ namespace CodexUsageCompanion.Tests;
 public sealed class CodexExecutableLocatorTests
 {
     [Fact]
+    public void PathSearchUsesOnlyAbsoluteNativeExecutablesAndSkipsProtectedPackages()
+    {
+        string? result = CodexExecutableLocator.SelectExisting(null, [], [], @"C:\Profile",
+            path => !path.Contains("sandbox-bin", StringComparison.Ordinal),
+            ["", ".", @"..\malicious", @"\\remote\share", @"C:\Program Files\WindowsApps\OpenAI.Codex_1",
+                @"""D:\新 用户\tools"""]);
+        Assert.Equal(@"D:\新 用户\tools\codex.exe", result);
+    }
+
+    [Fact]
+    public void SelectsNativeNpmDistributionWithoutRunningCommandScripts()
+    {
+        string vendor = @"D:\npm\node_modules\@openai\codex\node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\codex\codex.exe";
+        Assert.Equal(vendor, CodexExecutableLocator.SelectExisting(null, [], [], @"C:\Profile",
+            path => path == vendor || path.EndsWith(".cmd", StringComparison.Ordinal), [@"D:\npm"]));
+    }
+
+    [Fact]
     public void SelectExisting_PrefersExplicitOverride()
     {
         string result = CodexExecutableLocator.SelectExisting(

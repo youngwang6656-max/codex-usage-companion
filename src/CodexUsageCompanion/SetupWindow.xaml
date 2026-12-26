@@ -1,0 +1,113 @@
+<Window x:Class="CodexUsageCompanion.SetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Codex 用量伴随组件" Width="540" Height="556" MinWidth="368" MinHeight="380"
+        Background="{StaticResource PanelBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Microsoft YaHei UI"
+        FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display" PreviewKeyDown="OnKey" Closing="OnClosing">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Muted" Color="#B5B5BD" />
+        <SolidColorBrush x:Key="Caution" Color="#F2C779" />
+        <SolidColorBrush x:Key="Error" Color="#FF9E99" />
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#28282D"/>
+            <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}"/>
+            <Setter Property="BorderBrush" Value="#424247"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="15,8"/>
+            <Setter Property="MinWidth" Value="76"/>
+            <Setter Property="MinHeight" Value="40"/>
+            <Setter Property="Margin" Value="4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Focus" BorderThickness="2" BorderBrush="Transparent" CornerRadius="10">
+                            <Border x:Name="Surface" CornerRadius="7" Padding="{TemplateBinding Padding}"
+                                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  RecognizesAccessKey="True"/>
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource SyncedBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Focus" Property="BorderBrush" Value="{StaticResource SyncedBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.76"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+    <Grid x:Name="LayoutRoot" Background="{StaticResource PanelBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <ScrollViewer x:Name="Body" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Focusable="True" IsTabStop="False" PanningMode="VerticalOnly">
+            <StackPanel Margin="26,22,26,8">
+                <DockPanel>
+                    <TextBlock x:Name="VersionText" DockPanel.Dock="Right" Margin="12,0,0,0"
+                               Foreground="{StaticResource Muted}" FontSize="13" Typography.NumeralAlignment="Tabular"/>
+                    <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold"
+                               AutomationProperties.LiveSetting="Polite" />
+                </DockPanel>
+                <TextBlock x:Name="Summary" Foreground="{StaticResource Muted}" LineHeight="22"
+                           Margin="0,8,0,16" AutomationProperties.LiveSetting="Polite"/>
+                <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,1" Padding="0,6">
+                    <ItemsControl x:Name="Checks">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid MinHeight="42" Margin="0,1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="28"/>
+                                        <ColumnDefinition Width="88"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Width="18" Height="18" HorizontalAlignment="Left">
+                                        <Path StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round" Stroke="{Binding Color}" Data="{Binding Symbol}"/>
+                                    </Grid>
+                                    <TextBlock Grid.Column="1" Text="{Binding Label}" FontWeight="SemiBold"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding Detail}" Foreground="{Binding Color}"
+                                               TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center"
+                                               LineHeight="20" Margin="0,4"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
+                <TextBlock x:Name="Guidance" Foreground="{StaticResource Muted}" Margin="0,14,0,0"
+                           FontSize="13" LineHeight="20" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+        </ScrollViewer>
+        <DockPanel x:Name="Actions" Grid.Row="1" Margin="14,6,20,16">
+            <Button x:Name="PrimaryAction" DockPanel.Dock="Right" VerticalAlignment="Bottom" TabIndex="4"
+                    Click="PrimaryClicked" IsDefault="True" MinWidth="108"
+                    FontWeight="SemiBold" Background="{StaticResource PrimaryTextBrush}"
+                    BorderBrush="{StaticResource PrimaryTextBrush}" Foreground="{StaticResource PanelBrush}"/>
+            <WrapPanel x:Name="SecondaryActions" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                <Button x:Name="RemoveAction" TabIndex="0" Content="卸载…" Click="ConfirmRemoval"/>
+                <Button x:Name="CopyAction" TabIndex="1" Content="复制诊断" Click="CopyDiagnostic"/>
+                <Button x:Name="CheckAction" TabIndex="2" Content="检查状态" Click="CheckStatus"/>
+                <Button x:Name="ExtraAction" TabIndex="3" Click="ExtraClicked"/>
+            </WrapPanel>
+        </DockPanel>
+    </Grid>
+</Window>

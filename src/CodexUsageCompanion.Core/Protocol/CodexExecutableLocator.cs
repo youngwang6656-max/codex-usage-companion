@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CodexUsageCompanion.Installation;
 
 namespace CodexUsageCompanion.Protocol;
 
@@ -6,22 +7,18 @@ public static class CodexExecutableLocator
 {
     public static string? Find()
     {
-        IEnumerable<string> runningDesktopPaths = Process.GetProcessesByName("ChatGPT")
-            .Select(TryGetExecutablePath)
-            .Where(path => path is not null)
-            .Cast<string>();
         IEnumerable<string> runningCliPaths = Process.GetProcessesByName("codex")
             .Select(TryGetExecutablePath)
             .Where(path => path is not null)
-            .Cast<string>()
-            .Concat(FindInstalledUserCliPaths());
+            .Cast<string>().ToArray();
 
         return SelectExisting(
             Environment.GetEnvironmentVariable("CODEX_CLI_PATH"),
-            runningCliPaths,
-            runningDesktopPaths,
+            runningCliPaths.Concat(FindInstalledUserCliPaths()),
+            [],
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            File.Exists);
+            File.Exists,
+            Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator));
     }
 
     public static string? SelectExisting(
@@ -41,14 +38,17 @@ public static class CodexExecutableLocator
         IEnumerable<string> runningCodexExecutablePaths,
         IEnumerable<string> runningDesktopExecutablePaths,
         string userProfile,
-        Func<string, bool> fileExists)
+        Func<string, bool> fileExists,
+        IEnumerable<string>? searchDirectories = null)
     {
         ArgumentNullException.ThrowIfNull(runningCodexExecutablePaths);
         ArgumentNullException.ThrowIfNull(runningDesktopExecutablePaths);
         ArgumentException.ThrowIfNullOrWhiteSpace(userProfile);
         ArgumentNullException.ThrowIfNull(fileExists);
 
-        if (!string.IsNullOrWhiteSpace(explicitOverride) && fileExists(explicitOverride))
+        explicitOverride = explicitOverride?.Trim().Trim('"');
+        if (!string.IsNullOrWhiteSpace(explicitOverride) && Path.IsPathFullyQualified(explicitOverride)
+            && explicitOverride.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && fileExists(explicitOverride))
         {
             return explicitOverride;
         }
@@ -62,6 +62,26 @@ public static class CodexExecutableLocator
         if (userCli is not null)
         {
             return userCli;
+        }
+
+        // Match native installations (including npm's vendor binary), never run a
+        // shell shim or interpret an empty/relative PATH entry as the working directory.
+        foreach (string entry in searchDirectories ?? [])
+        {
+            string directory = Environment.ExpandEnvironmentVariables(entry.Trim().Trim('"'));
+            if (!Path.IsPathFullyQualified(directory) ||
+                directory.StartsWith(@"\\", StringComparison.Ordinal) ||
+                directory.StartsWith("//", StringComparison.Ordinal) ||
+                directory.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) ||
+                directory.TrimEnd('\\', '/').EndsWith(@"\WindowsApps", StringComparison.OrdinalIgnoreCase))
+                continue;
+            const string vendor = @"vendor\x86_64-pc-windows-msvc\codex\codex.exe";
+            string npm = Path.Combine(directory, @"node_modules\@openai\codex");
+            foreach (string candidate in new[] {
+                Path.Combine(directory, "codex.exe"),
+                Path.Combine(npm, @"node_modules\@openai\codex-win32-x64", vendor),
+                Path.Combine(npm, vendor) })
+                if (fileExists(candidate)) return candidate;
         }
 
         string sandboxCli = Path.Combine(userProfile, ".codex", ".sandbox-bin", "codex.exe");
@@ -82,7 +102,12 @@ public static class CodexExecutableLocator
 
         try
         {
-            return Directory.EnumerateFiles(root, "codex.exe", SearchOption.AllDirectories).ToArray();
+            return Directory.EnumerateFiles(root, "codex.exe", new EnumerationOptions
+                {
+                    RecurseSubdirectories = true, IgnoreInaccessible = true,
+                    AttributesToSkip = FileAttributes.ReparsePoint,
+                })
+                .OrderByDescending(File.GetLastWriteTimeUtc).ToArray();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -96,10 +121,11 @@ public static class CodexExecutableLocator
         {
             using (process)
             {
-                return process.MainModule?.FileName;
+                return ProcessOwner.IsCurrentUserAndSession(process) ? process.MainModule?.FileName : null;
             }
         }
-        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception
+            or UnauthorizedAccessException)
         {
             process.Dispose();
             return null;

@@ -13,8 +13,14 @@ public static class CodexProtocolParser
         using JsonDocument document = Parse(json, "account/read");
         JsonElement root = document.RootElement;
 
-        if (!root.TryGetProperty("account", out JsonElement account) || account.ValueKind == JsonValueKind.Null)
+        if (!root.TryGetProperty("account", out JsonElement account)
+            || account.ValueKind is not (JsonValueKind.Null or JsonValueKind.Object))
+            throw new ProtocolException("Codex account/read has no valid account field.");
+        if (account.ValueKind == JsonValueKind.Null)
         {
+            if (root.TryGetProperty("requiresOpenaiAuth", out JsonElement required)
+                && required.ValueKind == JsonValueKind.False)
+                throw new ProtocolException("The service did not request account authentication.");
             return new AccountResult(null, AuthenticationRequired: true);
         }
 
@@ -73,15 +79,20 @@ public static class CodexProtocolParser
     public static string? ParseAccountUpdated(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
-        {
-            return null;
-        }
+            throw new ProtocolException("Missing account notification.");
 
         using JsonDocument document = Parse(json, "account/updated");
         JsonElement root = document.RootElement;
-        // A signed-in account can lack a ChatGPT plan. Only a missing auth mode means sign-out.
-        return ReadPlanType(root) ?? (root.TryGetProperty("authMode", out JsonElement mode)
-            && mode.ValueKind == JsonValueKind.String ? "unknown" : null);
+        // Only an explicit null auth mode confirms sign-out. A partial update
+        // must never prompt the user to log in or resurrect an old plan.
+        string? plan = ReadPlanType(root);
+        if (root.TryGetProperty("authMode", out JsonElement mode))
+        {
+            if (mode.ValueKind == JsonValueKind.Null) return null;
+            if (mode.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(mode.GetString()))
+                return plan ?? "unknown";
+        }
+        return plan ?? throw new ProtocolException("Incomplete account notification.");
     }
 
     private static JsonDocument Parse(string json, string method)

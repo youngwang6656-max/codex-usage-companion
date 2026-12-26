@@ -1,5 +1,7 @@
 namespace CodexUsageCompanion.Usage;
 
+public enum SyncProblem { None, CliMissing, CliStart, Service }
+
 public enum SyncState
 {
     Syncing,
@@ -17,6 +19,7 @@ public sealed record UsageSnapshot(
     SyncState State,
     DateTimeOffset UpdatedAt)
 {
+    public SyncProblem Problem { get; init; }
     public UsageLimitSnapshot WeeklyLimit => new(RemainingPercent, ResetsAt);
 
     public UsageLimitSnapshot FiveHourLimit { get; init; } = UsageLimitSnapshot.Unknown;

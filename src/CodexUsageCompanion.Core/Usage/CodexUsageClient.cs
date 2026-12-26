@@ -42,13 +42,16 @@ public sealed class CodexUsageClient : ICodexUsageClient
         try
         {
             await _session.StartAsync(cancellationToken).ConfigureAwait(false);
+            await RefreshAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
-            Publish(EmptySnapshot(SyncState.Offline, _clock.Now), _accountVersion);
+            Publish(EmptySnapshot(SyncState.Offline, _clock.Now) with
+            {
+                Problem = Cause(e) == SyncProblem.CliMissing ? SyncProblem.CliMissing : SyncProblem.CliStart,
+            }, _accountVersion);
         }
 
-        await RefreshAsync(cancellationToken).ConfigureAwait(false);
         _pollingTask ??= PollAsync(_lifetime.Token);
     }
 
@@ -96,7 +99,7 @@ public sealed class CodexUsageClient : ICodexUsageClient
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception e)
         {
             string? plan = UsageProjection.GetPlanLabel(accountPlan);
             UsageSnapshot previous = CurrentSnapshot;
@@ -104,13 +107,22 @@ public sealed class CodexUsageClient : ICodexUsageClient
             UsageSnapshot failed = _hasSuccessfulSnapshot && samePlan
                 ? UsageFreshness.OnConnectionFailure(previous, _clock.Now)
                 : EmptySnapshot(SyncState.Offline, _clock.Now) with { PlanLabel = plan ?? previous.PlanLabel };
-            Publish(failed, version);
+            Publish(failed with { Problem = Cause(e) }, version);
         }
         finally
         {
             _refreshLock.Release();
         }
     }
+
+    private static SyncProblem Cause(Exception e) => e switch
+    {
+        FileNotFoundException or DirectoryNotFoundException => SyncProblem.CliMissing,
+        System.ComponentModel.Win32Exception { NativeErrorCode: 2 or 3 } => SyncProblem.CliMissing,
+        System.ComponentModel.Win32Exception or UnauthorizedAccessException or BadImageFormatException
+            => SyncProblem.CliStart,
+        _ => SyncProblem.Service,
+    };
 
     public async ValueTask DisposeAsync()
     {

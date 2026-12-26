@@ -89,6 +89,24 @@ public sealed class CodexAppServerProtocolSessionTests
     }
 
     [Fact]
+    public async Task IncompleteNotificationsNeverTriggerLoginAndExplicitLogoutClearsEvenAStalePlan()
+    {
+        var connection = new FakeConnection();
+        await using var session = new CodexAppServerProtocolSession(connection);
+        var changes = new List<string?>();
+        session.AccountUpdated += (_, value) => changes.Add(value);
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        connection.Notify("account/updated");
+        connection.Notify("account/updated", "{}");
+        connection.Notify("account/updated", "[]");
+        connection.Notify("account/updated", """{"planType":null}""");
+        Assert.Empty(changes);
+        connection.Notify("account/updated", """{"authMode":"chatgpt","planType":"plus"}""");
+        connection.Notify("account/updated", """{"authMode":null,"planType":"plus"}""");
+        Assert.Equal(["plus", null], changes);
+    }
+
+    [Fact]
     public async Task StartAsync_TimesOutWhenAppServerDoesNotRespond()
     {
         var connection = new FakeConnection { HangRequests = true };

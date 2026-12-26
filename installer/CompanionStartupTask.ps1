@@ -16,61 +16,11 @@ function New-CompanionStartupTaskXml {
         [string]$UserId
     )
 
-    $escapedExecutable = [System.Security.SecurityElement]::Escape($Executable)
-    $escapedWorkingDirectory = [System.Security.SecurityElement]::Escape($WorkingDirectory)
-    $escapedUserId = [System.Security.SecurityElement]::Escape($UserId)
-
-    return @"
-<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo>
-    <Description>Starts Codex Usage Companion at user logon and whenever Codex Desktop launches.</Description>
-  </RegistrationInfo>
-  <Triggers>
-    <LogonTrigger>
-      <Enabled>true</Enabled>
-      <UserId>$escapedUserId</UserId>
-    </LogonTrigger>
-    <EventTrigger>
-      <Enabled>true</Enabled>
-      <Subscription><![CDATA[<QueryList><Query Id='0' Path='Microsoft-Windows-AppModel-Runtime/Admin'><Select Path='Microsoft-Windows-AppModel-Runtime/Admin'>*[System[Provider[@Name='Microsoft-Windows-AppModel-Runtime'] and EventID=201] and EventData[Data[@Name='ApplicationName']='OpenAI.Codex_2p2nqsd0c76g0!App']]</Select></Query></QueryList>]]></Subscription>
-    </EventTrigger>
-  </Triggers>
-  <Principals>
-    <Principal id="CurrentUser">
-      <UserId>$escapedUserId</UserId>
-      <LogonType>InteractiveToken</LogonType>
-      <RunLevel>LeastPrivilege</RunLevel>
-    </Principal>
-  </Principals>
-  <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-    <AllowHardTerminate>true</AllowHardTerminate>
-    <StartWhenAvailable>true</StartWhenAvailable>
-    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
-    <IdleSettings>
-      <StopOnIdleEnd>false</StopOnIdleEnd>
-      <RestartOnIdle>false</RestartOnIdle>
-    </IdleSettings>
-    <AllowStartOnDemand>true</AllowStartOnDemand>
-    <Enabled>true</Enabled>
-    <Hidden>true</Hidden>
-    <RunOnlyIfIdle>false</RunOnlyIfIdle>
-    <WakeToRun>false</WakeToRun>
-    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-    <Priority>7</Priority>
-  </Settings>
-  <Actions Context="CurrentUser">
-    <Exec>
-      <Command>$escapedExecutable</Command>
-      <Arguments>--background</Arguments>
-      <WorkingDirectory>$escapedWorkingDirectory</WorkingDirectory>
-    </Exec>
-  </Actions>
-</Task>
-"@
+    $template = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'StartupTask.xml')
+    return $template.Replace('encoding="UTF-8"', 'encoding="UTF-16"').Replace(
+        '{USER}', [System.Security.SecurityElement]::Escape($UserId)).Replace(
+        '{EXE}', [System.Security.SecurityElement]::Escape($Executable)).Replace(
+        '{DIRECTORY}', [System.Security.SecurityElement]::Escape($WorkingDirectory))
 }
 
 function Get-CompanionStartupTaskFolder {

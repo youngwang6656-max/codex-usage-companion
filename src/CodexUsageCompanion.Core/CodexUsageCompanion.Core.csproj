@@ -3,4 +3,8 @@
     <AssemblyName>CodexUsageCompanion.Core</AssemblyName>
     <RootNamespace>CodexUsageCompanion</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../installer/StartupTask.xml" LogicalName="StartupTask.xml" />
+    <InternalsVisibleTo Include="CodexUsageCompanion.UiSmoke" />
+  </ItemGroup>
 </Project>

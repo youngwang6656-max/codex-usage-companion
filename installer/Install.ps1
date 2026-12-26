@@ -1,92 +1,30 @@
 [CmdletBinding()]
-param(
-    [string]$SourceDirectory
-)
+param([string]$SourceDirectory)
 
 $ErrorActionPreference = 'Stop'
-$projectRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($SourceDirectory)) {
-    $SourceDirectory = Join-Path $projectRoot 'publish\win-x64'
+    $SourceDirectory = Join-Path (Split-Path -Parent $PSScriptRoot) 'publish\win-x64'
 }
 
-$installDirectory = Join-Path $env:LOCALAPPDATA 'Programs\CodexUsageCompanion'
-$executable = Join-Path $installDirectory 'CodexUsageCompanion.exe'
-$shutdownEventName = 'Local\CodexUsageCompanion.Shutdown'
-
-. (Join-Path $PSScriptRoot 'Start-CompanionDetached.ps1')
-. (Join-Path $PSScriptRoot 'CompanionStartupTask.ps1')
-
-if (-not (Test-Path -LiteralPath (Join-Path $SourceDirectory 'CodexUsageCompanion.exe'))) {
-    throw "Published component not found in $SourceDirectory. Run installer\Build.ps1 first."
+$exe = Join-Path $SourceDirectory 'CodexUsageCompanion.exe'
+if (!(Test-Path -LiteralPath $exe -PathType Leaf)) {
+    throw 'Source checkout only. Download the Windows x64 Setup.exe asset from https://github.com/youngwang6656-max/codex-usage-companion/releases/latest or run installer\Build.ps1 first.'
 }
 
-$taskFolder = Get-CompanionStartupTaskFolder
-$startupTaskExisted = Disable-CompanionStartupTask -TaskFolder $taskFolder
-
-try {
-    $running = @(Get-Process -Name 'CodexUsageCompanion' -ErrorAction SilentlyContinue)
-    if ($running.Count -gt 0) {
-        try {
-            $shutdownEvent = [System.Threading.EventWaitHandle]::OpenExisting($shutdownEventName)
-            $null = $shutdownEvent.Set()
-            $shutdownEvent.Dispose()
-        }
-        catch {
-            foreach ($process in $running) {
-                $null = $process.CloseMainWindow()
-            }
-        }
-
-        $running | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
-        $remaining = @(Get-Process -Name 'CodexUsageCompanion' -ErrorAction SilentlyContinue)
-        if ($remaining.Count -gt 0) {
-            $remaining | Stop-Process -Force -ErrorAction SilentlyContinue
-            $remaining | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
-        }
-    }
-
-    New-Item -ItemType Directory -Path $installDirectory -Force | Out-Null
-    $maximumCopyAttempts = 10
-    for ($attempt = 1; $attempt -le $maximumCopyAttempts; $attempt++) {
-        try {
-            Copy-Item -Path (Join-Path $SourceDirectory '*') -Destination $installDirectory -Recurse -Force
-            break
-        }
-        catch {
-            if ($attempt -eq $maximumCopyAttempts) {
-                throw
-            }
-
-            Start-Sleep -Milliseconds 500
-        }
-    }
-
-    Install-CompanionStartup `
-        -Executable $executable `
-        -WorkingDirectory $installDirectory `
-        -TaskFolder $taskFolder
-    Start-CompanionStartupTask -TaskFolder $taskFolder
-}
-catch {
-    $installFailure = $_
-    try {
-        if ($startupTaskExisted) {
-            $null = Enable-CompanionStartupTask -TaskFolder $taskFolder
-            Start-CompanionStartupTask -TaskFolder $taskFolder
-        }
-        else {
-            Start-CompanionDetached `
-                -Executable $executable `
-                -WorkingDirectory $installDirectory
-        }
-    }
-    catch {
-        Write-Warning "Startup rollback failed: $($_.Exception.Message)"
-    }
-
-    throw $installFailure
+$exe = (Get-Item -LiteralPath $exe).FullName
+$version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+if ($version.ProductName -ne 'CodexUsageCompanion' -or [version]$version.FileVersion -lt [version]'1.1.0.0') {
+    throw 'This file predates the integrated installer. Build or download the current release first.'
 }
 
-Write-Host 'Codex Usage Companion installed.'
-Write-Host "Executable: $executable"
-Write-Host 'Startup: current Windows user (logon and Codex Desktop launch triggers)'
+# Interactive by design. The integrated installer checks the full .NET bundle
+# before changing the target, including when -SourceDirectory is supplied.
+$setup = Start-Process -FilePath $exe -ArgumentList '--setup' -PassThru
+# Only wait for the installer. A user-selected temporary process can outlive it.
+$setup.WaitForExit()
+switch ($setup.ExitCode) {
+    0 { Write-Host 'Installation completed. Check the displayed startup and sync results.' }
+    2 { Write-Host 'No installation requested.' }
+    3 { Write-Warning 'Running for this session only. Automatic startup was not configured.' }
+    default { throw "Setup failed (exit $($setup.ExitCode))." }
+}

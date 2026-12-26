@@ -33,13 +33,19 @@ public sealed record UsageDisplayModel(
         string? planText = string.Equals(snapshot.PlanLabel, "Pro Lite", StringComparison.OrdinalIgnoreCase)
             ? "Pro" : snapshot.PlanLabel;
         string accountText = planText is null ? "Codex" : $"Codex · {planText}";
-        string statusText = snapshot.State switch
+        string statusText = snapshot.Problem switch
         {
-            SyncState.Synced => "已同步",
-            SyncState.Syncing => "同步中",
-            SyncState.AuthenticationRequired => "请先登录 Codex",
-            SyncState.Disabled => "已关闭",
-            _ => "未同步",
+            SyncProblem.CliMissing => "未找到 Codex CLI",
+            SyncProblem.CliStart => "CLI 无法启动",
+            SyncProblem.Service => "额度服务暂不可用",
+            _ => snapshot.State switch
+            {
+                SyncState.Synced => "已同步",
+                SyncState.Syncing => "同步中",
+                SyncState.AuthenticationRequired => "请先登录 Codex",
+                SyncState.Disabled => "已关闭",
+                _ => "未同步",
+            },
         };
         UsageLimitSnapshot weekly = snapshot.WeeklyLimit;
         // Personal Pro defaults to a weekly view. Preserve any reported short window in the snapshot.

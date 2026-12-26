@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
+using CodexUsageCompanion.Installation;
 using CodexUsageCompanion.Protocol;
 using CodexUsageCompanion.Usage;
 using CodexUsageCompanion.Windows;
@@ -32,8 +33,9 @@ public sealed class CompanionHost : IAsyncDisposable
     private UsageWindow? _window;
     private CollapsedToggleWindow? _toggleWindow;
     private ICodexUsageClient? _usageClient;
+    private volatile string? _selectedCli;
     private CodexWindowState? _lastWindowState;
-    private UsageSnapshot _lastSnapshot = new(
+    private volatile UsageSnapshot _lastSnapshot = new(
         null,
         null,
         null,
@@ -95,6 +97,56 @@ public sealed class CompanionHost : IAsyncDisposable
         _anchorLocator.AnchorUpdated += OnAnchorUpdated;
         _windowTracker.WindowChanged += OnWindowChanged;
         _windowTracker.Start();
+    }
+
+    // Called on the WPF dispatcher and only on an explicit local status request.
+    internal HostReport Inspect(ControlRequest request)
+    {
+        CodexWindowState? state = _windowTracker.Current;
+        if (state is null || !state.IsVisible || state.IsMinimized)
+        {
+            bool known = state is not null ||
+                new CodexProcessCatalog(new SystemProcessSnapshotProvider()).GetKnownProcesses().Count > 0;
+            return new(state?.IsMinimized == true ? HostStatus.Minimized
+                : known ? HostStatus.NotRecognized : HostStatus.Waiting, AccountStatus.NotChecked);
+        }
+
+        if (request == ControlRequest.Expand && _visibility.State == CompanionVisibilityState.Collapsed)
+            OnVisibilityToggleRequested();
+        if (request == ControlRequest.Refresh) OnRefreshRequested();
+        var snapshot = _lastSnapshot;
+        var account = HostReport.AccountFor(snapshot);
+        if (request == ControlRequest.Login && account == AccountStatus.SignIn)
+            account = OpenLogin(_selectedCli);
+
+        var window = _visibility.State switch
+        {
+            CompanionVisibilityState.DeferredFullscreenExpand => HostStatus.Deferred,
+            CompanionVisibilityState.Collapsed or CompanionVisibilityState.Collapsing => HostStatus.Collapsed,
+            _ => HostStatus.Visible,
+        };
+        return new(window, account);
+    }
+
+    private static AccountStatus OpenLogin(string? cli)
+    {
+        // The selected executable may have been replaced by a Desktop update
+        // after the sign-in prompt appeared. Never fall back to a different CLI.
+        if (!File.Exists(cli)) return AccountStatus.MissingCli;
+        try
+        {
+            using var login = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(cli)
+            {
+                UseShellExecute = true,
+                Arguments = "login",
+            });
+            return login is null ? AccountStatus.CannotStart : AccountStatus.SignIn;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException
+            or IOException or UnauthorizedAccessException)
+        {
+            return AccountStatus.CannotStart;
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -1199,6 +1251,11 @@ public sealed class CompanionHost : IAsyncDisposable
             {
                 if (_usageClient is null)
                 {
+                    // Reposition events must not repeatedly scan processes and PATH
+                    // when the CLI is missing. The explicit refresh bypasses this gate.
+                    if (_lastSnapshot is { Problem: SyncProblem.CliMissing } missing
+                        && DateTimeOffset.Now - missing.UpdatedAt < AuthenticationRetryInterval)
+                        return;
                     await CreateAndStartUsageClientCoreAsync().ConfigureAwait(false);
                 }
                 else if (refreshExisting)
@@ -1218,7 +1275,8 @@ public sealed class CompanionHost : IAsyncDisposable
 
     private async Task CreateAndStartUsageClientCoreAsync()
     {
-        string? executablePath = FindCodexCli();
+        string? executablePath = await Task.Run(FindCodexCli, _lifetime.Token).ConfigureAwait(false);
+        _selectedCli = executablePath;
         if (executablePath is null)
         {
             PublishLocalSnapshot(new UsageSnapshot(
@@ -1227,7 +1285,8 @@ public sealed class CompanionHost : IAsyncDisposable
                 null,
                 null,
                 SyncState.Offline,
-                DateTimeOffset.Now));
+                DateTimeOffset.Now) { Problem = SyncProblem.CliMissing });
+            if (!_disposed) _authenticationRetryTimer.Change(AuthenticationRetryInterval, Timeout.InfiniteTimeSpan);
             return;
         }
 
@@ -1261,6 +1320,7 @@ public sealed class CompanionHost : IAsyncDisposable
     {
         ICodexUsageClient? client = _usageClient;
         _usageClient = null;
+        _selectedCli = null;
         if (client is null)
         {
             return;
@@ -1279,7 +1339,8 @@ public sealed class CompanionHost : IAsyncDisposable
 
         PublishLocalSnapshot(snapshot);
         _authenticationRetryTimer.Change(
-            snapshot.State == SyncState.AuthenticationRequired
+            snapshot.State == SyncState.AuthenticationRequired ||
+                snapshot.Problem is SyncProblem.CliMissing or SyncProblem.CliStart
                 ? AuthenticationRetryInterval
                 : Timeout.InfiniteTimeSpan,
             Timeout.InfiniteTimeSpan);
@@ -1321,6 +1382,7 @@ public sealed class CompanionHost : IAsyncDisposable
                 PublishLocalSnapshot((_usageClient?.CurrentSnapshot ?? _lastSnapshot) with
                 {
                     State = SyncState.Syncing,
+                    Problem = SyncProblem.None,
                     UpdatedAt = DateTimeOffset.Now,
                 });
                 await DisposeUsageClientCoreAsync().ConfigureAwait(false);
