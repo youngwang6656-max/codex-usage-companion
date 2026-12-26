@@ -95,9 +95,11 @@ public partial class CollapsedToggleWindow : Window
         nint reference = aboveWindow == 0 ? codexWindow : aboveWindow;
         nint previousWindow = GetWindow(reference, GwHwndPrev);
         uint flags = SwpNoactivate | (showWindow ? SwpShowwindow : 0);
-        if (previousWindow == 0)
+        // Inserting the toggle after itself can leave it at the previous coordinates.
+        if (previousWindow == _windowHandle)
         {
             flags |= SwpNozorder;
+            previousWindow = 0;
         }
 
         return SetWindowPos(

@@ -60,7 +60,7 @@ public sealed record UsageDisplayModel(
             FormatFiveHourReset(fiveHour.ResetsAt, timeZone),
             fiveHour.RemainingPercent ?? 0,
             fiveHour.RemainingPercent is not null,
-            $"可恢复 {resetCount}")
+            $"可用重置 {resetCount}")
         {
             PlanText = planText,
             WeeklyResetTimeText = FormatFiveHourReset(weekly.ResetsAt, timeZone),

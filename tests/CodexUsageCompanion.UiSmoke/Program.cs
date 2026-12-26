@@ -13,6 +13,7 @@ using CodexUsageCompanion;
 using CodexUsageCompanion.EasterEggs;
 using CodexUsageCompanion.Protocol;
 using CodexUsageCompanion.Usage;
+using CodexUsageCompanion.Windows;
 
 internal static class Program
 {
@@ -40,6 +41,7 @@ internal static class Program
         try
         {
             TestOriginalPalette(owner);
+            TestCollapsedToggleFollow(owner, foreground);
             TestReadingLayout(owner, output);
             TestPlanChanges(owner, output);
             foreach (double scale in new[] { 1d, 1.25, 1.5, 2 })
@@ -74,6 +76,29 @@ internal static class Program
             return 0;
         }
         finally { owner.Close(); app.Shutdown(); }
+    }
+
+    private static void TestCollapsedToggleFollow(UsageWindow owner, nint foreground)
+    {
+        var toggle = new CollapsedToggleWindow { Left = -10000, Top = -10000 };
+        var native = new Win32ManagedWindowNative();
+        uint dpi = (uint)Math.Round(VisualTreeHelper.GetDpi(owner).PixelsPerInchX);
+        try
+        {
+            foreach (int width in new[] { 1210, 1080, 900, 720, 1210 })
+            {
+                var window = new PixelRect(-10000, -10000,
+                    -10000 + ComposerAnchorPlacement.Scale(width, dpi), -9000);
+                PixelRect expected = ComposerAnchorPlacement.CreateFallback(window, dpi).ButtonBounds;
+                toggle.ShowAt(expected, owner.Handle);
+                Pump();
+                PixelRect actual = native.GetExtendedBounds(toggle.Handle);
+                Check(actual.Left == expected.Left && actual.Top == expected.Top,
+                    $"Collapsed toggle at width {width}: expected {expected}, got {actual}");
+                Check(GetForegroundWindow() == foreground, "Collapsed toggle must not steal focus");
+            }
+        }
+        finally { toggle.Close(); }
     }
 
     private static void TestOriginalPalette(UsageWindow owner)

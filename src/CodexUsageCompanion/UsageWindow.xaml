@@ -142,7 +142,7 @@
                         </Grid>
                         <TextBlock x:Name="RemainingCreditsText" Style="{StaticResource ReadingTextStyle}" />
                         <TextBlock x:Name="ResetCreditsText" Style="{StaticResource ReadingTextStyle}"
-                                   ToolTip="可提前恢复额度的次数" />
+                                   ToolTip="可提前重置额度的次数" />
                         <TextBlock x:Name="NoUsageText" Text="暂无用量数据"
                                    Style="{StaticResource ReadingTextStyle}" />
                     </local:UsageReadingPanel>

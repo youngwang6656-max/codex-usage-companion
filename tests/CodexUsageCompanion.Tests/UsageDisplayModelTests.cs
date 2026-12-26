@@ -91,7 +91,7 @@ public sealed class UsageDisplayModelTests
         Assert.Equal("14:30", model.FiveHourResetText);
         Assert.Equal(82, model.FiveHourProgressValue);
         Assert.True(model.IsFiveHourProgressKnown);
-        Assert.Equal("可恢复 1 次", model.ResetCreditsText);
+        Assert.Equal("可用重置 1 次", model.ResetCreditsText);
     }
 
     [Theory]
@@ -150,8 +150,8 @@ public sealed class UsageDisplayModelTests
             basis with { AvailableResetCount = null },
             China);
 
-        Assert.Equal("可恢复 0 次", zero.ResetCreditsText);
-        Assert.Equal("可恢复 —", unknown.ResetCreditsText);
+        Assert.Equal("可用重置 0 次", zero.ResetCreditsText);
+        Assert.Equal("可用重置 —", unknown.ResetCreditsText);
     }
 
     [Theory]
@@ -175,7 +175,7 @@ public sealed class UsageDisplayModelTests
         Assert.Equal("—", model.WeeklyResetTimeText);
         Assert.Equal("—", model.FiveHourPercentText);
         Assert.Equal("—", model.FiveHourResetText);
-        Assert.Equal("可恢复 —", model.ResetCreditsText);
+        Assert.Equal("可用重置 —", model.ResetCreditsText);
         Assert.False(model.IsWeeklyProgressKnown);
         Assert.False(model.IsWeeklyResetKnown);
         Assert.False(model.IsFiveHourProgressKnown);

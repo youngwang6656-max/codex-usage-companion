@@ -6,9 +6,9 @@ namespace CodexUsageCompanion.Tests;
 public sealed class ComposerAnchorPlacementTests
 {
     [Theory]
-    [InlineData(96u, 0, 0, 1200, 900, 889, 848, 917, 876)]
-    [InlineData(192u, 0, 0, 2400, 1800, 1778, 1696, 1834, 1752)]
-    public void FixedFallbackUsesDpiScaledRightBottomModelRowPosition(
+    [InlineData(96u, 0, 0, 1200, 900, 834, 848, 862, 876)]
+    [InlineData(192u, 0, 0, 2400, 1800, 1669, 1696, 1725, 1752)]
+    public void FixedFallbackScalesWithDpiOnComposerRow(
         uint dpi,
         int left,
         int top,
@@ -37,7 +37,7 @@ public sealed class ComposerAnchorPlacementTests
             192);
 
         Assert.Equal(
-            new PixelRect(2018, 1720, 2074, 1776),
+            new PixelRect(1909, 1720, 1965, 1776),
             anchor.ButtonBounds);
     }
 
@@ -49,16 +49,42 @@ public sealed class ComposerAnchorPlacementTests
             96);
 
         Assert.Equal(
-            new PixelRect(652, 648, 680, 676),
+            new PixelRect(620, 648, 648, 676),
             anchor.ButtonBounds);
     }
 
     [Theory]
-    [InlineData(96u, 500, 800, 650, 832, 462, 802, 490, 830)]
-    [InlineData(120u, 625, 1000, 812, 1040, 577, 1003, 612, 1038)]
-    [InlineData(144u, 750, 1200, 975, 1248, 693, 1203, 735, 1245)]
-    [InlineData(192u, 1000, 1600, 1300, 1664, 924, 1604, 980, 1660)]
-    public void ModelSelectorAnchorUsesTenDipGapAndVerticalCenter(
+    [InlineData(2700, 2051)]
+    [InlineData(2440, 1921)]
+    [InlineData(2320, 1852)]
+    [InlineData(2080, 1612)]
+    [InlineData(1720, 1252)]
+    public void CollapsedToggleStaysLeftOfContextAcrossComposerWidths(
+        int windowRight, int contextCenterX)
+    {
+        var window = new PixelRect(280, 101, windowRight, 1557);
+        PixelRect button = ComposerAnchorPlacement.CreateFallback(window, 192).ButtonBounds;
+
+        Assert.Equal(contextCenterX - 64, button.Left + (button.Width / 2));
+        Assert.Equal(1481, button.Top + (button.Height / 2));
+        Assert.True(button.Right < contextCenterX - 24);
+    }
+
+    [Fact]
+    public void CollapsedToggleStaysInsideVerySmallWindowOnSecondaryMonitor()
+    {
+        var window = new PixelRect(-800, -300, -400, 400);
+        PixelRect button = ComposerAnchorPlacement.CreateFallback(window, 192).ButtonBounds;
+
+        Assert.Equal(new PixelRect(-776, 296, -720, 352), button);
+    }
+
+    [Theory]
+    [InlineData(96u, 500, 800, 650, 832, 442, 802, 470, 830)]
+    [InlineData(120u, 625, 1000, 812, 1040, 553, 1003, 588, 1038)]
+    [InlineData(144u, 750, 1200, 975, 1248, 663, 1203, 705, 1245)]
+    [InlineData(192u, 1000, 1600, 1300, 1664, 884, 1604, 940, 1660)]
+    public void ModelSelectorAnchorLeavesSpaceForContextAndCentersToggle(
         uint dpi,
         int selectorLeft,
         int selectorTop,
@@ -92,7 +118,7 @@ public sealed class ComposerAnchorPlacementTests
             confidence: 0.95,
             rowCenterY: 94);
 
-        Assert.Equal(new PixelRect(324, 66, 380, 122), anchor.ButtonBounds);
+        Assert.Equal(new PixelRect(284, 66, 340, 122), anchor.ButtonBounds);
     }
 
     [Fact]
@@ -104,13 +130,13 @@ public sealed class ComposerAnchorPlacementTests
             192,
             confidence: 0.95);
 
-        Assert.Equal(new PixelRect(324, 79, 380, 135), anchor.ButtonBounds);
+        Assert.Equal(new PixelRect(284, 79, 340, 135), anchor.ButtonBounds);
     }
 
     [Theory]
-    [InlineData(96u, 1090, 844, 758, 830, 786, 858)]
-    [InlineData(192u, 2180, 1688, 1516, 1660, 1572, 1716)]
-    public void ComposerFallbackPlacesButtonLeftOfEstimatedModelSelector(
+    [InlineData(96u, 1090, 844, 848, 830, 876, 858)]
+    [InlineData(192u, 2180, 1688, 1696, 1660, 1752, 1716)]
+    public void ComposerFallbackPlacesButtonLeftOfEstimatedContext(
         uint dpi,
         int sendCenterX,
         int sendCenterY,

@@ -50,10 +50,11 @@ public readonly record struct ModelSelectorCandidate(
 public static class ComposerAnchorPlacement
 {
     private const double ButtonSizeDip = 28;
-    private const double ModelSelectorGapDip = 10;
-    private const double ModelSelectorLeftFromSendCenterDip = 294;
-    private const double MinimumFixedButtonRightInsetDip = 220;
-    private const double ResponsiveComposerWidthOffsetDip = 634;
+    private const double ToggleToContextCenterDip = 32;
+    private const double ContextCenterFromSelectorLeftDip = 12;
+    private const double ContextCenterFromSendCenterDip = 196;
+    private const double MinimumContextRightInsetDip = 234;
+    private const double ContextOffsetFromWindowCenterDip = 280.5;
     private const double FixedButtonBottomInsetDip = 38;
     private const double FullscreenLogicalWidthDip = 1400;
     private const double FullscreenLogicalHeightDip = 900;
@@ -79,9 +80,8 @@ public static class ComposerAnchorPlacement
         double confidence,
         int rowCenterY)
     {
-        int right = selectorBounds.Left - Scale(ModelSelectorGapDip, dpi);
-        return CreateAtRightEdge(
-            right,
+        return CreateLeftOfContext(
+            selectorBounds.Left - Scale(ContextCenterFromSelectorLeftDip, dpi),
             rowCenterY,
             windowBounds,
             dpi,
@@ -94,11 +94,8 @@ public static class ComposerAnchorPlacement
         ComposerLandmarks landmarks,
         uint dpi)
     {
-        int selectorLeft = landmarks.SendCenterX
-            - Scale(ModelSelectorLeftFromSendCenterDip, dpi);
-        int right = selectorLeft - Scale(ModelSelectorGapDip, dpi);
-        return CreateAtRightEdge(
-            right,
+        return CreateLeftOfContext(
+            landmarks.SendCenterX - Scale(ContextCenterFromSendCenterDip, dpi),
             landmarks.SendCenterY,
             windowBounds,
             dpi,
@@ -112,9 +109,10 @@ public static class ComposerAnchorPlacement
         double scale = normalizedDpi / 96d;
         double logicalWindowWidth = windowBounds.Width / scale;
         double logicalWindowHeight = windowBounds.Height / scale;
-        double rightInset = Math.Max(
-            MinimumFixedButtonRightInsetDip,
-            (logicalWindowWidth - ResponsiveComposerWidthOffsetDip) / 2d);
+        // The centered composer follows the right edge once the window becomes narrow.
+        double contextRightInset = Math.Max(
+            MinimumContextRightInsetDip,
+            (logicalWindowWidth / 2d) - ContextOffsetFromWindowCenterDip);
         bool useFullscreenVerticalInset =
             logicalWindowWidth >= FullscreenLogicalWidthDip
             && logicalWindowHeight >= FullscreenLogicalHeightDip;
@@ -122,9 +120,8 @@ public static class ComposerAnchorPlacement
             ? FullscreenFixedButtonBottomInsetDip
             : FixedButtonBottomInsetDip;
         int centerY = windowBounds.Bottom - Scale(bottomInset, dpi);
-        int right = windowBounds.Right - Scale(rightInset, dpi);
-        return CreateAtRightEdge(
-            right,
+        return CreateLeftOfContext(
+            windowBounds.Right - Scale(contextRightInset, dpi),
             centerY,
             windowBounds,
             dpi,
@@ -137,8 +134,8 @@ public static class ComposerAnchorPlacement
             value * Math.Max(dpi, 96u) / 96d,
             MidpointRounding.AwayFromZero);
 
-    private static ComposerAnchor CreateAtRightEdge(
-        int requestedRight,
+    private static ComposerAnchor CreateLeftOfContext(
+        int contextCenterX,
         int centerY,
         PixelRect windowBounds,
         uint dpi,
@@ -146,12 +143,13 @@ public static class ComposerAnchorPlacement
         ComposerAnchorSource source)
     {
         int size = Scale(ButtonSizeDip, dpi);
+        int centerX = contextCenterX - Scale(ToggleToContextCenterDip, dpi);
         int safeInset = Scale(SafeInsetDip, dpi);
         int minimumLeft = windowBounds.Left + safeInset;
         int maximumLeft = Math.Max(
             minimumLeft,
             windowBounds.Right - safeInset - size);
-        int left = Math.Clamp(requestedRight - size, minimumLeft, maximumLeft);
+        int left = Math.Clamp(centerX - (size / 2), minimumLeft, maximumLeft);
         int minimumTop = windowBounds.Top + safeInset;
         int maximumTop = Math.Max(
             minimumTop,
