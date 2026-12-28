@@ -17,6 +17,7 @@ public sealed record UsageDisplayModel(
     string ResetCreditsText)
 {
     public string? PlanText { get; init; }
+    public string StatusDetail { get; init; } = StatusText;
     public string WeeklyResetTimeText { get; init; } = "—";
 
     public bool IsWeeklyResetKnown { get; init; }
@@ -37,6 +38,8 @@ public sealed record UsageDisplayModel(
         {
             SyncProblem.CliMissing => "未找到 Codex CLI",
             SyncProblem.CliStart => "CLI 无法启动",
+            SyncProblem.Timeout => "连接超时，自动重试",
+            SyncProblem.Connection => "连接失败，自动重试",
             SyncProblem.Service => "额度服务暂不可用",
             _ => snapshot.State switch
             {
@@ -52,24 +55,31 @@ public sealed record UsageDisplayModel(
         UsageLimitSnapshot fiveHour = planText is "Pro" or "Pro Max"
             ? UsageLimitSnapshot.Unknown
             : snapshot.FiveHourLimit;
+        bool previousReading = snapshot.State == SyncState.Syncing
+            && snapshot.Problem is SyncProblem.Timeout or SyncProblem.Connection or SyncProblem.Service
+            && (weekly.RemainingPercent.HasValue || fiveHour.RemainingPercent.HasValue
+                || snapshot.AvailableResetCount.HasValue
+                || snapshot.Credits is { Unlimited: true } or { Balance: not null });
+        string? lastSync = previousReading ? FormatTime(snapshot.UpdatedAt, timeZone) : null;
         string resetCount = snapshot.AvailableResetCount is int credits ? $"{credits} 次" : "—";
 
         return new UsageDisplayModel(
             accountText,
-            statusText,
+            lastSync is null ? statusText : $"上次 {lastSync} · 重试中",
             snapshot.State == SyncState.Synced,
             FormatPercent(weekly.RemainingPercent),
             FormatWeeklyReset(weekly.ResetsAt, timeZone),
             weekly.RemainingPercent ?? 0,
             weekly.RemainingPercent is not null,
             FormatPercent(fiveHour.RemainingPercent),
-            FormatFiveHourReset(fiveHour.ResetsAt, timeZone),
+            FormatTime(fiveHour.ResetsAt, timeZone),
             fiveHour.RemainingPercent ?? 0,
             fiveHour.RemainingPercent is not null,
             $"可用重置 {resetCount}")
         {
             PlanText = planText,
-            WeeklyResetTimeText = FormatFiveHourReset(weekly.ResetsAt, timeZone),
+            StatusDetail = lastSync is null ? statusText : $"{statusText}。显示的是 {lastSync} 的读数。",
+            WeeklyResetTimeText = FormatTime(weekly.ResetsAt, timeZone),
             IsWeeklyResetKnown = weekly.ResetsAt is not null,
             BalanceText = FormatCredits(snapshot.Credits),
         };
@@ -102,9 +112,9 @@ public sealed record UsageDisplayModel(
         return $"{local.Month}月{local.Day}日";
     }
 
-    private static string FormatFiveHourReset(DateTimeOffset? resetsAt, TimeZoneInfo timeZone)
+    private static string FormatTime(DateTimeOffset? timestamp, TimeZoneInfo timeZone)
     {
-        if (resetsAt is not DateTimeOffset value)
+        if (timestamp is not DateTimeOffset value)
         {
             return "—";
         }

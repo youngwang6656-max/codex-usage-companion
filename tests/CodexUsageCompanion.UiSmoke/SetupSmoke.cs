@@ -100,6 +100,15 @@ internal static partial class Program
             Click(window.ExtraAction);
             Click(window.CheckAction);
             Check(backend.Refreshed, "Refresh reconnect was not requested");
+            backend.Account = AccountStatus.Unavailable;
+            window.Width = 380;
+            Click(window.CheckAction);
+            Check(window.Guidance.Text.Contains("自动重试") && window.ExtraAction.Content as string == "刷新同步"
+                && window.CopyAction.IsVisible, "Connection failure should explain retry and allow manual refresh");
+            Capture("unavailable-narrow");
+            backend.Account = AccountStatus.Synced;
+            Click(window.ExtraAction);
+            Check(!window.ExtraAction.IsVisible && !window.CopyAction.IsVisible, "Recovery clears the warning");
             backend.Account = AccountStatus.MissingCli;
             window.Width = 380;
             Click(window.CheckAction);
@@ -125,7 +134,7 @@ internal static partial class Program
     private sealed class SimulatedSetup : ISetupSession
     {
         public bool Installed { get; private set; }
-        public string? InstalledVersion => Installed ? "1.1.0" : null;
+        public string? InstalledVersion => Installed ? typeof(SetupWindow).Assembly.GetName().Version!.ToString(3) : null;
         public bool Denied = true;
         public bool Running = true;
         public bool Responsive = true;

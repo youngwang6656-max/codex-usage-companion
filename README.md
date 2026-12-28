@@ -4,9 +4,9 @@ Windows 11 x64 原生 WPF 组件，在 Codex Desktop 窗口下方显示当前订
 
 ## 安装
 
-**[下载 Windows x64 安装包](https://github.com/youngwang6656-max/codex-usage-companion/releases/download/v1.1.0/CodexUsageCompanion-v1.1.0-win-x64-Setup.exe)** · [版本说明和 SHA-256 校验文件](https://github.com/youngwang6656-max/codex-usage-companion/releases/latest)
+**[下载 Windows x64 安装包](https://github.com/youngwang6656-max/codex-usage-companion/releases/download/v1.1.1/CodexUsageCompanion-v1.1.1-win-x64-Setup.exe)** · [版本说明和 SHA-256 校验文件](https://github.com/youngwang6656-max/codex-usage-companion/releases/latest)
 
-1. 在日常使用 Codex 的 Windows 账户下下载 `CodexUsageCompanion-v1.1.0-win-x64-Setup.exe`。GitHub 的 **Download ZIP** 和 **Source code** 只包含源码。
+1. 在日常使用 Codex 的 Windows 账户下下载 `CodexUsageCompanion-v1.1.1-win-x64-Setup.exe`。GitHub 的 **Download ZIP** 和 **Source code** 只包含源码。
 2. 双击安装包，选择 **安装并启动**。安装包自带 .NET 运行时和 WPF 原生依赖，无需安装 SDK、配置 NuGet 或运行脚本。安装目录为 `%LOCALAPPDATA%\Programs\CodexUsageCompanion`。
 3. 打开或还原 Codex Desktop。看到 **等待打开 Codex** 时可以先关闭安装窗口。组件会留在后台，识别到窗口后再检查账户。
 
@@ -18,7 +18,7 @@ Windows 11 x64 原生 WPF 组件，在 Codex Desktop 窗口下方显示当前订
 安装包未附 Windows 代码签名。请从本仓库的 Releases 下载，可在下载目录运行以下命令，并与同版本的 `.sha256` 文件核对。如果结果不同，请不要运行该文件。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\CodexUsageCompanion-v1.1.0-win-x64-Setup.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\CodexUsageCompanion-v1.1.1-win-x64-Setup.exe
 ```
 
 ## 安装后没有底栏或额度
@@ -33,7 +33,9 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\CodexUsageCompanion-v1.1.0-win-x64
 | 已识别，底栏已收起 | 选择 **展开底栏**，或点击输入栏上下文按钮左侧的开关。全屏下可能要等到退出全屏才会展开。 |
 | 未找到可用 CLI 或 CLI 无法启动 | 检查当前账户是否可运行 Codex 命令行程序。需要指定版本时，将用户环境变量 `CODEX_CLI_PATH` 设为可执行文件的完整路径，重新启动组件。 |
 | 需要登录 Codex | 组件使用本机 CLI 的账户。仅在出现此提示时，选择 **登录 Codex**，完成官方授权后点击 **刷新同步**。无需复制另一台电脑的认证文件。 |
-| 额度服务暂不可用 | 检查网络，稍后刷新或等待自动重连。无需重装。 |
+| 连接超时，自动重试 / 连接失败，自动重试 | 组件会先在 5 秒后重试。检查网络连接，也可点击底栏右侧的刷新按钮。无需重装或重新登录。 |
+| 上次 14:30 · 重试中 | 仍在显示上次成功同步的读数。悬停在灰点上可查看原因。读数满 5 分钟后会隐藏。 |
+| 额度服务暂不可用 / 同步失败，自动重试 | 管理窗口会把读取失败归入“同步失败”。检查网络，稍后点击 **刷新同步**。若只有底栏显示通用错误，请检查本机 CLI 是否能正常读取额度。 |
 
 组件优先使用明确指定的 CLI，再检查当前用户运行的程序、本地安装目录、PATH 中的原生程序及 npm 附带的原生版本，最后检查用户目录下的备用副本。登录操作使用组件实际选中的同一份 CLI。
 
@@ -42,6 +44,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\CodexUsageCompanion-v1.1.0-win-x64
 - **更新**可直接运行新版安装包。安装器先校验文件并检查任务权限，再备份旧文件和启动设置。更新失败时会尝试恢复旧文件、原任务的启用状态、原运行状态和个人设置。若提示还原未完成，请保留安装目录旁的 `CodexUsageCompanion.update-*` 备份，复制诊断信息。
 - **卸载**可在 Windows 设置的“应用 → 已安装的应用”中选择“Codex 用量伴随组件”，或从安装包选择“卸载…”。确认后会移除组件和本账户的启动项，保留 `%LOCALAPPDATA%\CodexUsageCompanion\settings.json`。重新安装后底栏可能仍处于收起状态。
 - **诊断**仅包含版本、阶段、状态和错误码。组件不记录令牌、邮箱、原始账号响应和额度明细。
+
+## 连接恢复
+
+- 首次读取账户或额度最多等 10 秒。某项读取在本机超时后，重试该项时最多等 20 秒，成功后恢复原时限。手动刷新会重新建立会话。
+- 发生超时或已识别的连接错误时，从每次请求失败算起，依次等待 5、15、30 秒再试。若仍未恢复，改为每分钟一次。成功后恢复正常轮询。切回前台或手动刷新也能触发读取。
+- 只有同一会话中最近成功读取的数据可在断连时暂时保留。组件不会把失败时间当成新的同步时间。换号或退出登录时立即清空旧读数，首次连接失败时不显示猜测的额度。不会将额度写入磁盘。
 
 ## 订阅与额度
 
@@ -78,7 +86,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\Build.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\Install.ps1
 ```
 
-正式安装包和校验文件输出到 `artifacts\release\v1.1.0\`。构建只接受原生依赖已打入单文件的发布结果。开发者安装脚本会打开同一个安装界面，支持 `-SourceDirectory` 指向新格式的发布目录。开发者卸载入口如下。
+正式安装包和校验文件输出到 `artifacts\release\v1.1.1\`。构建只接受原生依赖已打入单文件的发布结果。开发者安装脚本会打开同一个安装界面，支持 `-SourceDirectory` 指向新格式的发布目录。开发者卸载入口如下。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\Uninstall.ps1
@@ -92,13 +100,13 @@ $env:DOTNET_CLI_HOME = "$PWD\.dotnet-cli-home"
 $dotnet = Find-CompanionSdk
 & $dotnet test .\CodexUsageCompanion.sln -c Release
 Get-ChildItem .\tests\Installer\*.Tests.ps1 | ForEach-Object { & $_.FullName }
-& .\tests\Installer\Test-Package.ps1 -Package .\artifacts\release\v1.1.0\CodexUsageCompanion-v1.1.0-win-x64-Setup.exe
+& .\tests\Installer\Test-Package.ps1 -Package .\artifacts\release\v1.1.1\CodexUsageCompanion-v1.1.1-win-x64-Setup.exe
 ```
 
-使用模拟数据验证安装流程、窄屏、套餐切换和按钮，并将截图写入 `artifacts\ui-v1.1.0`。当前用户专用的命名管道测试需要普通 Windows 桌面权限，受限进程可能无法连接。
+使用模拟数据验证安装流程、窄屏、套餐切换和按钮，并将截图写入 `artifacts\ui-v1.1.1`。当前用户专用的命名管道测试需要普通 Windows 桌面权限，受限进程可能无法连接。
 
 ```powershell
-& $dotnet run --project .\tests\CodexUsageCompanion.UiSmoke -c Release -- "$PWD" "$PWD\artifacts\ui-v1.1.0"
+& $dotnet run --project .\tests\CodexUsageCompanion.UiSmoke -c Release -- "$PWD" "$PWD\artifacts\ui-v1.1.1"
 ```
 
 可选的 `--live-plan` 检查只读连接当前 Codex 会话，只输出套餐、同步状态和可见周期。
@@ -115,5 +123,5 @@ $smoke = '.\tests\CodexUsageCompanion.UiSmoke'
 & $dotnet publish $smoke -p:BuildSetupPeer=true -c Release -o .\artifacts\setup-peer
 & $dotnet run --project $smoke -c Release -- --installation-cycle `
     .\artifacts\setup-peer\CodexUsageCompanion.UiSmoke.exe `
-    .\artifacts\release\v1.1.0\CodexUsageCompanion-v1.1.0-win-x64-Setup.exe
+    .\artifacts\release\v1.1.1\CodexUsageCompanion-v1.1.1-win-x64-Setup.exe
 ```

@@ -117,7 +117,7 @@ public sealed class StdioCodexAppServerSession : ICodexAppServerSession
     {
         try
         {
-            return _process is { HasExited: false } && _protocol is not null;
+            return _process is { HasExited: false } && _protocol is { IsConnected: true };
         }
         catch (InvalidOperationException)
         {

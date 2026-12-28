@@ -12,7 +12,7 @@ public sealed record HostReport(HostStatus Window, AccountStatus Account)
     {
         (SyncProblem.CliMissing, _) => AccountStatus.MissingCli,
         (SyncProblem.CliStart, _) => AccountStatus.CannotStart,
-        (SyncProblem.Service, _) => AccountStatus.Unavailable,
+        (SyncProblem.Service or SyncProblem.Timeout or SyncProblem.Connection, _) => AccountStatus.Unavailable,
         (_, SyncState.AuthenticationRequired) => AccountStatus.SignIn,
         (_, SyncState.Synced) => AccountStatus.Synced,
         (_, SyncState.Syncing) => AccountStatus.Syncing,

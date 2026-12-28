@@ -3,11 +3,31 @@ using System.Text.Json;
 
 namespace CodexUsageCompanion.Protocol;
 
+public enum AppServerFailure { Request, Timeout, Connection }
+
 public sealed class CodexAppServerException : Exception
 {
-    public CodexAppServerException(string message)
+    public CodexAppServerException(string message, AppServerFailure? failure = null)
         : base(message)
     {
+        Failure = failure ?? ClassifyServerError(message);
+    }
+
+    public AppServerFailure Failure { get; }
+
+    // Some CLI versions report network failures as generic JSON-RPC errors.
+    // Only recognize known transport phrases. Never forward raw text to the UI.
+    private static AppServerFailure ClassifyServerError(string message)
+    {
+        if (message.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("request timeout", StringComparison.OrdinalIgnoreCase))
+            return AppServerFailure.Timeout;
+        if (message.Equals("workspace routing discovery failed", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("error sending request", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("connection refused", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("connection reset", StringComparison.OrdinalIgnoreCase))
+            return AppServerFailure.Connection;
+        return AppServerFailure.Request;
     }
 }
 
@@ -20,6 +40,7 @@ public sealed class JsonRpcLineConnection : IJsonRpcConnection
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _readTask;
     private int _nextId;
+    private volatile bool _closed;
     private bool _disposed;
 
     public JsonRpcLineConnection(TextReader reader, TextWriter writer)
@@ -29,6 +50,8 @@ public sealed class JsonRpcLineConnection : IJsonRpcConnection
     }
 
     public event EventHandler<JsonRpcNotification>? NotificationReceived;
+
+    public bool IsClosed => _closed;
 
     public void Start()
     {
@@ -56,6 +79,9 @@ public sealed class JsonRpcLineConnection : IJsonRpcConnection
 
         try
         {
+            // Register before checking for EOF so closure cannot strand a
+            // request between checking the state and adding its completion.
+            if (_closed) throw ConnectionClosed();
             await WriteLineAsync(JsonRpcCodec.CreateRequest(id, method, parameters), cancellationToken)
                 .ConfigureAwait(false);
             return await completion.Task.ConfigureAwait(false);
@@ -90,9 +116,10 @@ public sealed class JsonRpcLineConnection : IJsonRpcConnection
             }
         }
 
-        FailPending(new CodexAppServerException("Codex app-server connection closed."));
+        FailPending(ConnectionClosed());
         _reader.Dispose();
-        _writer.Dispose();
+        try { _writer.Dispose(); }
+        catch (IOException) when (_closed) { } // The child may already have closed its input pipe.
         _writeLock.Dispose();
         _lifetime.Dispose();
     }
@@ -113,6 +140,7 @@ public sealed class JsonRpcLineConnection : IJsonRpcConnection
 
     private async Task ReadLoopAsync(CancellationToken cancellationToken)
     {
+        CodexAppServerException? failure = null;
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -160,18 +188,19 @@ public sealed class JsonRpcLineConnection : IJsonRpcConnection
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            FailPending(new CodexAppServerException($"Codex app-server connection failed: {exception.Message}"));
+            failure = new CodexAppServerException("Codex app-server connection failed.", AppServerFailure.Connection);
         }
         finally
         {
-            if (!cancellationToken.IsCancellationRequested)
-            {
-                FailPending(new CodexAppServerException("Codex app-server connection closed."));
-            }
+            _closed = true;
+            FailPending(failure ?? ConnectionClosed());
         }
     }
+
+    private static CodexAppServerException ConnectionClosed() =>
+        new("Codex app-server connection closed.", AppServerFailure.Connection);
 
     private void FailPending(Exception exception)
     {

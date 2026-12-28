@@ -206,7 +206,7 @@ public partial class SetupWindow : Window
             AccountStatus.SignIn => "需要登录 Codex",
             AccountStatus.MissingCli => "未找到可用 CLI",
             AccountStatus.CannotStart => "CLI 无法启动",
-            AccountStatus.Unavailable => "额度服务暂不可用",
+            AccountStatus.Unavailable => "同步失败，自动重试",
             _ => "尚未检查",
         };
 
@@ -215,7 +215,7 @@ public partial class SetupWindow : Window
             AccountStatus.SignIn => "组件选用的 Codex CLI 尚未登录。完成官方登录后，点击“刷新同步”。",
             AccountStatus.MissingCli => "请检查 Codex CLI 安装位置，或将 CODEX_CLI_PATH 指向可用的 codex.exe。",
             AccountStatus.CannotStart => "请检查当前账户是否可运行 Codex CLI。修复后点击“刷新同步”。",
-            AccountStatus.Unavailable => "请检查网络连接，稍后刷新。无需重新安装组件。",
+            AccountStatus.Unavailable => "检查网络后可点击“刷新同步”，或等待自动重试。",
             _ => window switch
             {
                 HostStatus.Collapsed => "点击“展开底栏”，也可以使用 Codex 输入栏内的开关。",

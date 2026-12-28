@@ -294,9 +294,309 @@ public sealed class CodexUsageClientTests
             client.CurrentSnapshot.State);
     }
 
+    [Theory]
+    [InlineData(true, "Codex app-server request timed out.")]
+    [InlineData(false, "operation timed out")]
+    public async Task TimeoutIsVisibleWithoutSuggestingLoginOrPublishingInventedUsage(
+        bool accountRead, string error)
+    {
+        var failure = new CodexAppServerException(error);
+        var session = new FakeSession();
+        if (accountRead) session.AccountError = failure;
+        else session.LimitsError = failure;
+        await using var client = new CodexUsageClient(session, new FixedClock(Now), TimeSpan.FromMinutes(1));
+
+        await client.StartAsync(TestContext.Current.CancellationToken);
+
+        var display = UsageDisplayModel.FromSnapshot(client.CurrentSnapshot, TimeZoneInfo.Utc);
+        Assert.Equal("连接超时，自动重试", display.StatusText);
+        Assert.Equal(SyncState.Offline, client.CurrentSnapshot.State);
+        Assert.False(display.IsSynced);
+        Assert.False(display.IsWeeklyProgressKnown);
+        Assert.False(display.IsFiveHourProgressKnown);
+        Assert.Equal(accountRead ? null : "Plus", display.PlanText);
+    }
+
+    [Fact]
+    public async Task ShortOutageLabelsPreviousReadingWithoutRenewingOrLosingIt()
+    {
+        var session = new FakeSession();
+        var clock = new FixedClock(Now);
+        await using var client = new CodexUsageClient(session, clock, TimeSpan.FromMinutes(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        session.LimitsError = new TimeoutException();
+        clock.Now = Now.AddMinutes(4);
+        await client.RefreshAsync(TestContext.Current.CancellationToken);
+
+        var display = UsageDisplayModel.FromSnapshot(client.CurrentSnapshot, TimeZoneInfo.Utc);
+        Assert.False(display.IsSynced);
+        Assert.Equal("上次 08:00 · 重试中", display.StatusText);
+        Assert.Equal("46%", display.WeeklyPercentText);
+        Assert.Equal(Now, client.CurrentSnapshot.UpdatedAt);
+
+        clock.Now = Now.AddMinutes(5);
+        await client.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(SyncState.Offline, client.CurrentSnapshot.State);
+        Assert.Null(client.CurrentSnapshot.RemainingPercent);
+        Assert.Null(client.CurrentSnapshot.AvailableResetCount);
+
+        session.LimitsError = null;
+        session.RateLimitsJson = FakeSession.RateLimitsJsonFor(69);
+        await client.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(SyncProblem.None, client.CurrentSnapshot.Problem);
+        Assert.Equal(SyncState.Synced, client.CurrentSnapshot.State);
+        Assert.Equal(31, client.CurrentSnapshot.RemainingPercent);
+    }
+
+    [Fact]
+    public async Task ColdTimeoutBacksOffAndRecoversWithoutWaitingForForegroundOrManualRefresh()
+    {
+        var clock = new FixedClock(Now);
+        var session = new FakeSession { AccountError = new TimeoutException() };
+        await using var client = new CodexUsageClient(session, clock, TimeSpan.FromMinutes(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+
+        int reads = 1;
+        foreach (int delay in new[] { 5, 15, 30, 60, 60 })
+        {
+            clock.AdvanceSeconds(delay - 1);
+            Assert.Equal(reads, session.AccountReads);
+            clock.AdvanceSeconds(1);
+            Assert.Equal(++reads, session.AccountReads);
+            Assert.Equal(SyncState.Offline, client.CurrentSnapshot.State);
+        }
+        session.AccountError = null;
+        clock.AdvanceSeconds(60);
+        Assert.Equal(SyncState.Synced, client.CurrentSnapshot.State);
+        Assert.Equal(46, client.CurrentSnapshot.RemainingPercent);
+        Assert.Equal(1, session.RateLimitReads);
+
+        session.LimitsError = new TimeoutException();
+        clock.AdvanceSeconds(59);
+        Assert.Equal(SyncState.Synced, client.CurrentSnapshot.State);
+        clock.AdvanceSeconds(1);
+        Assert.Equal(SyncState.Syncing, client.CurrentSnapshot.State);
+        session.LimitsError = null;
+        session.RateLimitsJson = FakeSession.RateLimitsJsonFor(73);
+        clock.AdvanceSeconds(5);
+        Assert.Equal(27, client.CurrentSnapshot.RemainingPercent);
+        Assert.Equal(SyncState.Synced, client.CurrentSnapshot.State);
+    }
+
+    [Fact]
+    public async Task ForegroundTimeoutReplacesOldPollAndDoesNotRunAgainAfterRecovery()
+    {
+        var clock = new FixedClock(Now);
+        var session = new FakeSession();
+        await using var client = new CodexUsageClient(session, clock, TimeSpan.FromMinutes(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        clock.AdvanceSeconds(58);
+        session.LimitsError = new TimeoutException();
+        await client.RefreshAsync(TestContext.Current.CancellationToken);
+        session.LimitsError = null;
+        session.RateLimitsJson = FakeSession.RateLimitsJsonFor(18);
+        clock.AdvanceSeconds(4);
+        Assert.Equal(46, client.CurrentSnapshot.RemainingPercent);
+        clock.AdvanceSeconds(1);
+        Assert.Equal(82, client.CurrentSnapshot.RemainingPercent);
+        Assert.Equal(3, session.AccountReads);
+        clock.AdvanceSeconds(59);
+        Assert.Equal(3, session.AccountReads);
+        clock.AdvanceSeconds(1);
+        Assert.Equal(4, session.AccountReads);
+    }
+
+    [Fact]
+    public async Task TimeoutRetryIsCancelledByLogoutAndDisposal()
+    {
+        var clock = new FixedClock(Now);
+        var session = new FakeSession { LimitsError = new TimeoutException() };
+        await using var client = new CodexUsageClient(session, clock, TimeSpan.FromMinutes(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        clock.AdvanceSeconds(5);
+        Assert.Equal(2, session.RateLimitReads);
+        session.LimitsError = null;
+        session.NotifyAccountUpdated(null);
+        clock.AdvanceSeconds(30);
+        Assert.Equal(SyncState.AuthenticationRequired, client.CurrentSnapshot.State);
+        Assert.Null(client.CurrentSnapshot.RemainingPercent);
+        Assert.Equal(2, session.RateLimitReads);
+        await client.DisposeAsync();
+        clock.AdvanceSeconds(120);
+        Assert.Equal(2, session.AccountReads);
+    }
+
+    [Fact]
+    public async Task StaleReadingsDisappearAtFiveMinutesEvenBetweenRetries()
+    {
+        var clock = new FixedClock(Now);
+        var session = new FakeSession();
+        await using var client = new CodexUsageClient(session, clock, TimeSpan.FromMinutes(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        session.LimitsError = new TimeoutException();
+        clock.AdvanceSeconds(299);
+        Assert.Equal(SyncState.Syncing, client.CurrentSnapshot.State);
+        Assert.Equal(46, client.CurrentSnapshot.RemainingPercent);
+        Assert.Equal(Now, client.CurrentSnapshot.UpdatedAt);
+        clock.AdvanceSeconds(1);
+        Assert.Equal(SyncState.Offline, client.CurrentSnapshot.State);
+        Assert.Null(client.CurrentSnapshot.RemainingPercent);
+        Assert.Null(client.CurrentSnapshot.FiveHourLimit.RemainingPercent);
+        Assert.Null(client.CurrentSnapshot.Credits);
+        Assert.Null(client.CurrentSnapshot.AvailableResetCount);
+        session.LimitsError = null;
+        clock.AdvanceSeconds(50);
+        Assert.Equal(SyncState.Synced, client.CurrentSnapshot.State);
+    }
+
+    [Fact]
+    public async Task ADelayedForegroundReadAndItsScheduledPollShareOneRefresh()
+    {
+        var clock = new FixedClock(Now);
+        var session = new FakeSession();
+        await using var client = new CodexUsageClient(session, clock, TimeSpan.FromMinutes(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        clock.AdvanceSeconds(59);
+        session.PendingLimits = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = client.RefreshAsync(TestContext.Current.CancellationToken);
+        clock.AdvanceSeconds(2);
+        var duplicate = client.RefreshAsync(TestContext.Current.CancellationToken);
+        session.PendingLimits.SetResult(FakeSession.RateLimitsJsonFor(31));
+        await Task.WhenAll(pending, duplicate);
+        Assert.Equal(69, client.CurrentSnapshot.RemainingPercent);
+        Assert.Equal(2, session.RateLimitReads);
+        clock.AdvanceSeconds(60);
+        Assert.Equal(3, session.RateLimitReads);
+    }
+
+    [Fact]
+    public async Task APartialPushCannotMakeTimedOutReadingsCurrentOrCancelRecovery()
+    {
+        var clock = new FixedClock(Now);
+        var session = new FakeSession();
+        await using var client = new CodexUsageClient(session, clock, TimeSpan.FromMinutes(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        session.LimitsError = new TimeoutException();
+        clock.AdvanceSeconds(60);
+        session.NotifyRateLimitsUpdated("""{"rateLimits":{"credits":{"balance":"12"}}}""");
+        Assert.Equal(SyncState.Syncing, client.CurrentSnapshot.State);
+        Assert.Equal(Now, client.CurrentSnapshot.UpdatedAt);
+        Assert.Equal(46, client.CurrentSnapshot.RemainingPercent);
+        session.LimitsError = null;
+        session.RateLimitsJson = FakeSession.RateLimitsJsonFor(99);
+        clock.AdvanceSeconds(5);
+        Assert.Equal(SyncState.Synced, client.CurrentSnapshot.State);
+        Assert.Equal(1, client.CurrentSnapshot.RemainingPercent);
+    }
+
+    [Theory]
+    [InlineData("error sending request for url (private-details)")]
+    [InlineData("workspace routing discovery failed")]
+    public async Task TransportFailureCanRecoverQuicklyWithoutDisplayingRawServerText(string error)
+    {
+        var clock = new FixedClock(Now);
+        var session = new FakeSession
+        {
+            AccountError = new CodexAppServerException(error),
+        };
+        await using var client = new CodexUsageClient(session, clock, TimeSpan.FromMinutes(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        var display = UsageDisplayModel.FromSnapshot(client.CurrentSnapshot, TimeZoneInfo.Utc);
+        Assert.Equal("连接失败，自动重试", display.StatusText);
+        Assert.False(display.IsSynced);
+        session.AccountError = null;
+        clock.AdvanceSeconds(5);
+        Assert.Equal(SyncState.Synced, client.CurrentSnapshot.State);
+        Assert.Equal(46, client.CurrentSnapshot.RemainingPercent);
+    }
+
+    [Theory]
+    [InlineData("internal error")]
+    [InlineData("unauthorized")]
+    [InlineData("429 too many requests")]
+    [InlineData("invalid timeout setting")]
+    public async Task OtherRpcErrorsDoNotTriggerFastRetriesOrLoginPrompts(string error)
+    {
+        var clock = new FixedClock(Now);
+        var session = new FakeSession { AccountError = new CodexAppServerException(error) };
+        await using var client = new CodexUsageClient(session, clock, TimeSpan.FromMinutes(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        clock.AdvanceSeconds(59);
+        Assert.Equal(1, session.AccountReads);
+        Assert.Equal(SyncProblem.Service, client.CurrentSnapshot.Problem);
+        Assert.Equal(SyncState.Offline, client.CurrentSnapshot.State);
+        session.AccountError = null;
+        clock.AdvanceSeconds(1);
+        Assert.Equal(SyncState.Synced, client.CurrentSnapshot.State);
+    }
+
+    [Fact]
+    public async Task MovingToSameTierDuringOutageCannotReusePreviousBalance()
+    {
+        var clock = new FixedClock(Now);
+        var session = new FakeSession
+        {
+            RateLimitsJson = """{"rateLimits":{"credits":{"balance":"70"},"primary":{"usedPercent":17}}}""",
+        };
+        await using var client = new CodexUsageClient(session, clock, TimeSpan.FromMinutes(1));
+        await client.StartAsync(TestContext.Current.CancellationToken);
+        session.LimitsError = new TimeoutException();
+        clock.AdvanceSeconds(60);
+        Assert.Equal("70", client.CurrentSnapshot.Credits?.Balance);
+        session.NotifyAccountUpdated("plus");
+        Assert.Null(client.CurrentSnapshot.Credits);
+        Assert.Null(client.CurrentSnapshot.FiveHourLimit.RemainingPercent);
+        session.RateLimitsJson = FakeSession.RateLimitsJsonFor(25);
+        session.LimitsError = null;
+        clock.AdvanceSeconds(5);
+        Assert.Equal(75, client.CurrentSnapshot.RemainingPercent);
+        Assert.Null(client.CurrentSnapshot.Credits);
+    }
+
     private sealed class FixedClock(DateTimeOffset now) : IClock
     {
-        public DateTimeOffset Now { get; } = now;
+        public DateTimeOffset Now { get; set; } = now;
+        private readonly List<ManualTimer> _timers = [];
+
+        public ITimer CreateTimer(TimerCallback callback)
+        {
+            var timer = new ManualTimer(this, callback);
+            _timers.Add(timer);
+            return timer;
+        }
+
+        public void AdvanceSeconds(int seconds)
+        {
+            DateTimeOffset until = Now.AddSeconds(seconds);
+            while (_timers.MinBy(t => t.Due) is { } timer && timer.Due <= until)
+            {
+                Now = timer.Due;
+                timer.Fire();
+            }
+            Now = until;
+        }
+
+        private sealed class ManualTimer(FixedClock clock, TimerCallback callback) : ITimer
+        {
+            public DateTimeOffset Due { get; private set; } = DateTimeOffset.MaxValue;
+            private TimeSpan _period;
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                Due = dueTime == Timeout.InfiniteTimeSpan ? DateTimeOffset.MaxValue : clock.Now + dueTime;
+                _period = period;
+                return true;
+            }
+
+            public void Fire()
+            {
+                Change(_period, _period);
+                callback(null);
+            }
+
+            public void Dispose() => clock._timers.Remove(this);
+            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+        }
     }
 
     private sealed class FakeSession : ICodexAppServerSession
@@ -307,6 +607,8 @@ public sealed class CodexUsageClientTests
 
         public bool Started { get; private set; }
         public Exception? StartError { get; set; }
+        public Exception? AccountError { get; set; }
+        public Exception? LimitsError { get; set; }
 
         public int AccountReads { get; private set; }
 
@@ -328,12 +630,14 @@ public sealed class CodexUsageClientTests
         public Task<string> ReadAccountAsync(CancellationToken cancellationToken)
         {
             AccountReads++;
+            if (AccountError is not null) throw AccountError;
             return Task.FromResult(AccountJson);
         }
 
         public Task<string> ReadRateLimitsAsync(CancellationToken cancellationToken)
         {
             RateLimitReads++;
+            if (LimitsError is not null) throw LimitsError;
             return PendingLimits?.Task ?? Task.FromResult(RateLimitsJson);
         }
 

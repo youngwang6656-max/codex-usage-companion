@@ -1,6 +1,6 @@
 namespace CodexUsageCompanion.Usage;
 
-public enum SyncProblem { None, CliMissing, CliStart, Service }
+public enum SyncProblem { None, CliMissing, CliStart, Service, Timeout, Connection }
 
 public enum SyncState
 {

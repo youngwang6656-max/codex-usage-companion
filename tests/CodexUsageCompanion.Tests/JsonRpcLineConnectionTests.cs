@@ -74,11 +74,29 @@ public sealed class JsonRpcLineConnectionTests
         Assert.Equal("unauthorized", exception.Message);
     }
 
+    [Fact]
+    public async Task ClosedCliOutputRejectsNewRequestsImmediatelyInsteadOfWaitingForAnotherTimeout()
+    {
+        var reader = new ChannelTextReader();
+        var writer = new CapturingTextWriter();
+        await using var connection = new JsonRpcLineConnection(reader, writer);
+        var token = TestContext.Current.CancellationToken;
+        Task<string> pending = connection.RequestAsync("account/read", null, token);
+        _ = await writer.WaitForLineAsync(token);
+        await reader.AddAsync(null, token);
+        var first = await Assert.ThrowsAsync<CodexAppServerException>(() => pending);
+        Assert.Equal(AppServerFailure.Connection, first.Failure);
+        Assert.True(connection.IsClosed);
+        var next = await Assert.ThrowsAsync<CodexAppServerException>(() =>
+            connection.RequestAsync("account/read", null, token).WaitAsync(TimeSpan.FromSeconds(1), token));
+        Assert.Equal(AppServerFailure.Connection, next.Failure);
+    }
+
     private sealed class ChannelTextReader : TextReader
     {
         private readonly Channel<string?> _lines = Channel.CreateUnbounded<string?>();
 
-        public ValueTask AddAsync(string line, CancellationToken cancellationToken) =>
+        public ValueTask AddAsync(string? line, CancellationToken cancellationToken) =>
             _lines.Writer.WriteAsync(line, cancellationToken);
 
         public override ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken) =>

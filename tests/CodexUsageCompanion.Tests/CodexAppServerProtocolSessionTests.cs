@@ -118,10 +118,63 @@ public sealed class CodexAppServerProtocolSessionTests
             async () => await session.StartAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal("Codex app-server request timed out.", exception.Message);
+        Assert.Equal(AppServerFailure.Timeout, exception.Failure);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlowReadHasAnExtendedRetryButReturnsToTheNormalDeadlineAfterSuccess(bool account)
+    {
+        var connection = new FakeConnection();
+        await using var session = new CodexAppServerProtocolSession(connection, TimeSpan.FromMilliseconds(600));
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await session.StartAsync(token);
+        Task<string> Read() => account ? session.ReadAccountAsync(token) : session.ReadRateLimitsAsync(token);
+        connection.HangRequests = true;
+        await Assert.ThrowsAsync<CodexAppServerException>(Read);
+        connection.HangRequests = false;
+        if (!account) _ = await session.ReadAccountAsync(token);
+        connection.ResponseDelay = TimeSpan.FromMilliseconds(850);
+
+        Assert.Equal("{}", await Read());
+        var next = await Assert.ThrowsAsync<CodexAppServerException>(Read);
+        Assert.Equal(AppServerFailure.Timeout, next.Failure);
+    }
+
+    [Fact]
+    public async Task CallerCancellationDoesNotTurnIntoAConnectionWarning()
+    {
+        var connection = new FakeConnection();
+        await using var session = new CodexAppServerProtocolSession(connection);
+        await session.StartAsync(TestContext.Current.CancellationToken);
+        connection.HangRequests = true;
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var read = session.ReadAccountAsync(source.Token);
+        await source.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await read);
+    }
+
+    [Fact]
+    public async Task ASlowAccountCheckDoesNotDiscardAnOutstandingSlowLimitsRetry()
+    {
+        var connection = new FakeConnection();
+        await using var session = new CodexAppServerProtocolSession(connection, TimeSpan.FromMilliseconds(600));
+        var token = TestContext.Current.CancellationToken;
+        await session.StartAsync(token);
+        connection.HangRequests = true;
+        await Assert.ThrowsAsync<CodexAppServerException>(() => session.ReadRateLimitsAsync(token));
+        await Assert.ThrowsAsync<CodexAppServerException>(() => session.ReadAccountAsync(token));
+        connection.HangRequests = false;
+        connection.ResponseDelay = TimeSpan.FromMilliseconds(850);
+        Assert.Equal("{}", await session.ReadAccountAsync(token));
+        Assert.Equal("{}", await session.ReadRateLimitsAsync(token));
     }
 
     private sealed class FakeConnection : IJsonRpcConnection
     {
+        public bool IsClosed => false;
+
         public event EventHandler<JsonRpcNotification>? NotificationReceived;
 
         public bool Started { get; private set; }
@@ -129,6 +182,7 @@ public sealed class CodexAppServerProtocolSessionTests
         public List<Call> Calls { get; } = [];
 
         public bool HangRequests { get; set; }
+        public TimeSpan ResponseDelay { get; set; }
 
         public void Start() => Started = true;
 
@@ -140,6 +194,7 @@ public sealed class CodexAppServerProtocolSessionTests
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
 
+            if (ResponseDelay > TimeSpan.Zero) await Task.Delay(ResponseDelay, cancellationToken);
             return "{}";
         }
 

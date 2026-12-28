@@ -59,9 +59,10 @@ public partial class UsageWindow : Window
         PlanText.Visibility = VisibleIf(display.PlanText is not null);
         AutomationProperties.SetName(AccountGroup, display.AccountText);
         StatusText.Text = display.StatusText;
-        SyncHitTarget.ToolTip = display.StatusText;
-        AutomationProperties.SetName(SyncHitTarget, display.StatusText);
-        RefreshButton.IsEnabled = snapshot.State != SyncState.Syncing || weekly || fiveHour || hasCredits || hasResets;
+        SyncHitTarget.ToolTip = display.StatusDetail;
+        AutomationProperties.SetName(SyncHitTarget, display.StatusDetail);
+        RefreshButton.IsEnabled = snapshot.State != SyncState.Syncing || snapshot.Problem != SyncProblem.None
+            || weekly || fiveHour || hasCredits || hasResets;
         WeeklyGroup.Visibility = VisibleIf(weekly);
         WeeklyPercentText.Text = display.WeeklyPercentText;
         WeeklyResetPresenter.ApplyDisplay(display);

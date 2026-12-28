@@ -60,6 +60,9 @@ public sealed class SetupIntegrationTests
     [InlineData(SyncState.Offline, SyncProblem.CliStart, AccountStatus.CannotStart, "CLI 无法启动")]
     [InlineData(SyncState.AuthenticationRequired, SyncProblem.None, AccountStatus.SignIn, "请先登录 Codex")]
     [InlineData(SyncState.Syncing, SyncProblem.Service, AccountStatus.Unavailable, "额度服务暂不可用")]
+    [InlineData(SyncState.Offline, SyncProblem.Timeout, AccountStatus.Unavailable, "连接超时，自动重试")]
+    [InlineData(SyncState.Syncing, SyncProblem.Timeout, AccountStatus.Unavailable, "连接超时，自动重试")]
+    [InlineData(SyncState.Offline, SyncProblem.Connection, AccountStatus.Unavailable, "连接失败，自动重试")]
     public void SetupAndCompanionCommunicateTheSameProblem(SyncState state, SyncProblem problem,
         AccountStatus expected, string expectedText)
     {

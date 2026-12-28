@@ -206,6 +206,12 @@ internal static partial class Program
             ("cli-missing", empty with { State = SyncState.Offline, Problem = SyncProblem.CliMissing }, false, false),
             ("cli-start", empty with { State = SyncState.Offline, Problem = SyncProblem.CliStart }, false, false),
             ("service", empty with { State = SyncState.Offline, Problem = SyncProblem.Service }, false, false),
+            ("timeout", empty with { State = SyncState.Offline, Problem = SyncProblem.Timeout }, false, false),
+            ("connection", empty with { State = SyncState.Offline, Problem = SyncProblem.Connection }, false, false),
+            ("retry-empty", empty with { State = SyncState.Syncing, Problem = SyncProblem.Timeout }, false, false),
+            ("retry", weekly with { State = SyncState.Syncing, Problem = SyncProblem.Timeout }, true, false),
+            ("retry-dual", weekly with { PlanLabel = "Business", State = SyncState.Syncing,
+                Problem = SyncProblem.Connection }, true, true),
             ("syncing", empty with { State = SyncState.Syncing }, false, false),
             ("business", weekly with { PlanLabel = "Enterprise", RemainingPercent = 100,
                 FiveHourLimit = new(100, now), Credits = new("1234567.88", false) }, true, true),
@@ -229,7 +235,20 @@ internal static partial class Program
                 }
                 Check(Visible("NoUsageText") == (name == "empty"), $"Empty state {name}");
                 Check(Visible("ResetCreditsText") == snapshot.AvailableResetCount.HasValue, $"Reset count {name}");
-                Check(refresh.IsEnabled == (snapshot.State != SyncState.Syncing), $"Refresh {name}");
+                Check(refresh.IsEnabled == (name != "syncing"), $"Refresh {name}");
+                if (snapshot.Problem is SyncProblem.Timeout or SyncProblem.Connection)
+                {
+                    var status = (System.Windows.Controls.TextBlock)owner.FindName("StatusText");
+                    var target = (FrameworkElement)owner.FindName("SyncHitTarget");
+                    string accessible = System.Windows.Automation.AutomationProperties.GetName(target);
+                    Check(status.IsVisible && status.Text.Contains("重试"), $"Retry label missing at {width}");
+                    Check(accessible.Contains("重试") && accessible.Contains(
+                        snapshot.Problem == SyncProblem.Timeout ? "超时" : "连接失败"), $"Retry reason at {width}");
+                    Check((string)target.ToolTip == accessible, $"Retry explanation at {width}");
+                    Check(status.Text.Contains("14:30") == week, $"Last successful reading at {width}");
+                    Check(((System.Windows.Shapes.Ellipse)owner.FindName("SyncDot")).Fill
+                        == owner.FindResource("InactiveBrush"), $"Retry must not look synced at {width}");
+                }
                 foreach (FrameworkElement group in panel.Children)
                 {
                     if (!group.IsVisible) continue;

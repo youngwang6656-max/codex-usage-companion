@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 
 namespace CodexUsageCompanion.Protocol;
@@ -6,6 +7,7 @@ public sealed class CodexAppServerProtocolSession : ICodexAppServerSession
 {
     private readonly IJsonRpcConnection _connection;
     private readonly TimeSpan _requestTimeout;
+    private readonly ConcurrentDictionary<string, TimeSpan> _retryTimeouts = new(StringComparer.Ordinal);
     private bool _started;
     private bool _disposed;
 
@@ -24,6 +26,8 @@ public sealed class CodexAppServerProtocolSession : ICodexAppServerSession
     public event EventHandler<string>? RateLimitsUpdated;
 
     public event EventHandler<string?>? AccountUpdated;
+
+    internal bool IsConnected => _started && !_disposed && !_connection.IsClosed;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -119,14 +123,19 @@ public sealed class CodexAppServerProtocolSession : ICodexAppServerSession
         CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_requestTimeout);
+        // The CLI may still be finishing the previous read after our local
+        // deadline. Give only that method a longer window until it succeeds.
+        timeout.CancelAfter(_retryTimeouts.GetValueOrDefault(method, _requestTimeout));
         try
         {
-            return await _connection.RequestAsync(method, parameters, timeout.Token).ConfigureAwait(false);
+            string result = await _connection.RequestAsync(method, parameters, timeout.Token).ConfigureAwait(false);
+            _retryTimeouts.TryRemove(method, out _);
+            return result;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new CodexAppServerException("Codex app-server request timed out.");
+            if (method != "initialize") _retryTimeouts[method] = _requestTimeout * 2;
+            throw new CodexAppServerException("Codex app-server request timed out.", AppServerFailure.Timeout);
         }
     }
 }

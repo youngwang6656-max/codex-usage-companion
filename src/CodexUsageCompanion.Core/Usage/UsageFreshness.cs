@@ -2,7 +2,7 @@ namespace CodexUsageCompanion.Usage;
 
 public static class UsageFreshness
 {
-    private static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(5);
 
     public static UsageSnapshot OnConnectionFailure(UsageSnapshot previous, DateTimeOffset now)
     {

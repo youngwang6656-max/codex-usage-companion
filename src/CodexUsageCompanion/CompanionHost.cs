@@ -1244,6 +1244,7 @@ public sealed class CompanionHost : IAsyncDisposable
 
     private async Task EnsureUsageForVisibleWindowAsync(bool refreshExisting)
     {
+        UsageSnapshot whenQueued = _lastSnapshot;
         try
         {
             await _dataLock.WaitAsync(_lifetime.Token).ConfigureAwait(false);
@@ -1258,7 +1259,7 @@ public sealed class CompanionHost : IAsyncDisposable
                         return;
                     await CreateAndStartUsageClientCoreAsync().ConfigureAwait(false);
                 }
-                else if (refreshExisting)
+                else if (refreshExisting && ReferenceEquals(whenQueued, _lastSnapshot))
                 {
                     await _usageClient.RefreshAsync(_lifetime.Token).ConfigureAwait(false);
                 }

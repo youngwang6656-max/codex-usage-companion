@@ -2,6 +2,8 @@ namespace CodexUsageCompanion.Protocol;
 
 public interface IJsonRpcConnection : IAsyncDisposable
 {
+    bool IsClosed { get; }
+
     event EventHandler<JsonRpcNotification>? NotificationReceived;
 
     void Start();
